@@ -1,0 +1,64 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Permisos de gradlew
+        run: chmod +x gradlew
+
+      - name: APK debug
+        run: ./gradlew assembleDebug --stacktrace
+
+      # Firma release: usa los secretos del repo si existen. Si no, crea una
+      # clave temporal (sirve para probar, pero no para actualizar encima).
+      - name: Preparar clave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            echo "IPTVDOOM_KEYSTORE_PASSWORD=$KS_PASS" >> $GITHUB_ENV
+            echo "IPTVDOOM_KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
+            echo "IPTVDOOM_KEY_PASSWORD=$KEY_PASS" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v -keystore release.jks -alias iptvdoom \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass temporal123 -keypass temporal123 \
+              -dname "CN=IptvDoom, O=IptvDoom, C=PR"
+            echo "IPTVDOOM_KEYSTORE_PASSWORD=temporal123" >> $GITHUB_ENV
+            echo "IPTVDOOM_KEY_ALIAS=iptvdoom" >> $GITHUB_ENV
+            echo "IPTVDOOM_KEY_PASSWORD=temporal123" >> $GITHUB_ENV
+          fi
+          echo "IPTVDOOM_KEYSTORE_FILE=release.jks" >> $GITHUB_ENV
+
+      - name: APK release firmado
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Subir APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: IptvDoom-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk

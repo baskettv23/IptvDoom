@@ -1,0 +1,184 @@
+package com.iptvdoom.app.data.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+/** Temas disponibles. */
+enum class AppTheme(val label: String) {
+    DOOM("Doom (rojo fuego)"),
+    TOXIC("Tóxico (verde)"),
+    OCEAN("Océano (azul)"),
+    AMOLED("AMOLED (negro puro)"),
+}
+
+/** Límite de calidad de vídeo (altura en píxeles; 0 = sin límite). */
+enum class QualityCap(val label: String, val height: Int) {
+    AUTO("Automática", 0),
+    P2160("4K (2160p)", 2160),
+    P1080("1080p", 1080),
+    P720("720p", 720),
+    P480("480p", 480),
+    P360("360p", 360),
+}
+
+enum class DecoderMode(val label: String) {
+    HARDWARE("Hardware (recomendado)"),
+    SOFTWARE("Software (compatibilidad)"),
+    AUTO("Automático"),
+}
+
+/** Formato de salida de los directos Xtream. */
+enum class XtreamFormat(val ext: String) { TS("ts"), HLS("m3u8") }
+
+data class AppSettings(
+    val activePlaylistId: Long = -1,
+    val theme: AppTheme = AppTheme.DOOM,
+    val animations: Boolean = true,
+    // Reproductor
+    val minBufferMs: Int = 15_000,
+    val maxBufferMs: Int = 50_000,
+    val playbackBufferMs: Int = 2_500,
+    val rebufferMs: Int = 5_000,
+    val cacheSizeMb: Int = 200,
+    val decoderMode: DecoderMode = DecoderMode.HARDWARE,
+    val maxQuality: QualityCap = QualityCap.AUTO,
+    val minQuality: QualityCap = QualityCap.AUTO,
+    val autoRetries: Int = 5,
+    val backgroundPlayback: Boolean = true,
+    val autoPip: Boolean = true,
+    val resumeVod: Boolean = true,
+    val xtreamFormat: XtreamFormat = XtreamFormat.TS,
+    val userAgent: String = DEFAULT_USER_AGENT,
+    val preferredAudioLang: String = "",
+    val preferredSubtitleLang: String = "",
+    // Arranque y EPG
+    val openLastChannel: Boolean = false,
+    val epgOffsetMinutes: Int = 0,
+    val autoRefreshHours: Int = 12,
+    // Control parental
+    val pinHash: String? = null,
+    val protectSettings: Boolean = false,
+    val hideLockedGroups: Boolean = false,
+) {
+    val parentalEnabled get() = pinHash != null
+
+    companion object {
+        const val DEFAULT_USER_AGENT = "IptvDoom/1.0 (Linux; Android) ExoPlayer"
+    }
+}
+
+@Singleton
+class SettingsRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private object K {
+        val activePlaylist = longPreferencesKey("active_playlist")
+        val theme = stringPreferencesKey("theme")
+        val animations = booleanPreferencesKey("animations")
+        val minBuffer = intPreferencesKey("min_buffer")
+        val maxBuffer = intPreferencesKey("max_buffer")
+        val playbackBuffer = intPreferencesKey("playback_buffer")
+        val rebuffer = intPreferencesKey("rebuffer")
+        val cacheSize = intPreferencesKey("cache_size")
+        val decoder = stringPreferencesKey("decoder")
+        val maxQuality = stringPreferencesKey("max_quality")
+        val minQuality = stringPreferencesKey("min_quality")
+        val retries = intPreferencesKey("retries")
+        val background = booleanPreferencesKey("background")
+        val autoPip = booleanPreferencesKey("auto_pip")
+        val resumeVod = booleanPreferencesKey("resume_vod")
+        val xtreamFormat = stringPreferencesKey("xtream_format")
+        val userAgent = stringPreferencesKey("user_agent")
+        val audioLang = stringPreferencesKey("audio_lang")
+        val subLang = stringPreferencesKey("sub_lang")
+        val openLast = booleanPreferencesKey("open_last")
+        val epgOffset = intPreferencesKey("epg_offset")
+        val autoRefresh = intPreferencesKey("auto_refresh")
+        val pinHash = stringPreferencesKey("pin_hash")
+        val protectSettings = booleanPreferencesKey("protect_settings")
+        val hideLocked = booleanPreferencesKey("hide_locked")
+    }
+
+    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+        val d = AppSettings()
+        AppSettings(
+            activePlaylistId = p[K.activePlaylist] ?: d.activePlaylistId,
+            theme = enumOr(p[K.theme], d.theme),
+            animations = p[K.animations] ?: d.animations,
+            minBufferMs = p[K.minBuffer] ?: d.minBufferMs,
+            maxBufferMs = p[K.maxBuffer] ?: d.maxBufferMs,
+            playbackBufferMs = p[K.playbackBuffer] ?: d.playbackBufferMs,
+            rebufferMs = p[K.rebuffer] ?: d.rebufferMs,
+            cacheSizeMb = p[K.cacheSize] ?: d.cacheSizeMb,
+            decoderMode = enumOr(p[K.decoder], d.decoderMode),
+            maxQuality = enumOr(p[K.maxQuality], d.maxQuality),
+            minQuality = enumOr(p[K.minQuality], d.minQuality),
+            autoRetries = p[K.retries] ?: d.autoRetries,
+            backgroundPlayback = p[K.background] ?: d.backgroundPlayback,
+            autoPip = p[K.autoPip] ?: d.autoPip,
+            resumeVod = p[K.resumeVod] ?: d.resumeVod,
+            xtreamFormat = enumOr(p[K.xtreamFormat], d.xtreamFormat),
+            userAgent = p[K.userAgent] ?: d.userAgent,
+            preferredAudioLang = p[K.audioLang] ?: d.preferredAudioLang,
+            preferredSubtitleLang = p[K.subLang] ?: d.preferredSubtitleLang,
+            openLastChannel = p[K.openLast] ?: d.openLastChannel,
+            epgOffsetMinutes = p[K.epgOffset] ?: d.epgOffsetMinutes,
+            autoRefreshHours = p[K.autoRefresh] ?: d.autoRefreshHours,
+            pinHash = p[K.pinHash],
+            protectSettings = p[K.protectSettings] ?: d.protectSettings,
+            hideLockedGroups = p[K.hideLocked] ?: d.hideLockedGroups,
+        )
+    }
+
+    suspend fun current(): AppSettings = settings.first()
+
+    private inline fun <reified E : Enum<E>> enumOr(value: String?, default: E): E =
+        value?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
+
+    suspend fun setActivePlaylist(id: Long) = context.dataStore.edit { it[K.activePlaylist] = id }
+    suspend fun setTheme(t: AppTheme) = context.dataStore.edit { it[K.theme] = t.name }
+    suspend fun setAnimations(v: Boolean) = context.dataStore.edit { it[K.animations] = v }
+    suspend fun setBuffers(min: Int, max: Int, playback: Int, rebuffer: Int) = context.dataStore.edit {
+        // ExoPlayer exige: playback <= min, rebuffer <= min, min <= max
+        val safeMin = min.coerceAtLeast(maxOf(playback, rebuffer))
+        it[K.minBuffer] = safeMin
+        it[K.maxBuffer] = max.coerceAtLeast(safeMin)
+        it[K.playbackBuffer] = playback
+        it[K.rebuffer] = rebuffer
+    }
+    suspend fun setCacheSize(mb: Int) = context.dataStore.edit { it[K.cacheSize] = mb }
+    suspend fun setDecoder(m: DecoderMode) = context.dataStore.edit { it[K.decoder] = m.name }
+    suspend fun setMaxQuality(q: QualityCap) = context.dataStore.edit { it[K.maxQuality] = q.name }
+    suspend fun setMinQuality(q: QualityCap) = context.dataStore.edit { it[K.minQuality] = q.name }
+    suspend fun setRetries(n: Int) = context.dataStore.edit { it[K.retries] = n }
+    suspend fun setBackground(v: Boolean) = context.dataStore.edit { it[K.background] = v }
+    suspend fun setAutoPip(v: Boolean) = context.dataStore.edit { it[K.autoPip] = v }
+    suspend fun setResumeVod(v: Boolean) = context.dataStore.edit { it[K.resumeVod] = v }
+    suspend fun setXtreamFormat(f: XtreamFormat) = context.dataStore.edit { it[K.xtreamFormat] = f.name }
+    suspend fun setUserAgent(ua: String) = context.dataStore.edit { it[K.userAgent] = ua }
+    suspend fun setAudioLang(l: String) = context.dataStore.edit { it[K.audioLang] = l }
+    suspend fun setSubtitleLang(l: String) = context.dataStore.edit { it[K.subLang] = l }
+    suspend fun setOpenLast(v: Boolean) = context.dataStore.edit { it[K.openLast] = v }
+    suspend fun setEpgOffset(min: Int) = context.dataStore.edit { it[K.epgOffset] = min }
+    suspend fun setAutoRefresh(hours: Int) = context.dataStore.edit { it[K.autoRefresh] = hours }
+    suspend fun setPinHash(hash: String?) = context.dataStore.edit {
+        if (hash == null) it.remove(K.pinHash) else it[K.pinHash] = hash
+    }
+    suspend fun setProtectSettings(v: Boolean) = context.dataStore.edit { it[K.protectSettings] = v }
+    suspend fun setHideLocked(v: Boolean) = context.dataStore.edit { it[K.hideLocked] = v }
+}

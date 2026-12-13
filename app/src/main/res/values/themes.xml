@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.IptvDoom" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/doom_black</item>
+        <item name="android:statusBarColor">@color/doom_black</item>
+        <item name="android:navigationBarColor">@color/doom_black</item>
+        <item name="android:colorAccent">@color/doom_red</item>
+    </style>
+    <style name="Theme.IptvDoom.Player" parent="Theme.IptvDoom">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

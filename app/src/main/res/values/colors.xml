@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="doom_black">#FF0B0B0E</color>
+    <color name="doom_red">#FFE53935</color>
+    <color name="doom_ember">#FFFF6D00</color>
+    <color name="ic_launcher_background">#FF0B0B0E</color>
+</resources>

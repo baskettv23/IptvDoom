@@ -1,0 +1,139 @@
+# IptvDoom
+
+Reproductor IPTV para **Android, Android TV y Google TV** (Android 8.0 / API 26 o superior).
+Kotlin · Jetpack Compose · MVVM · Hilt · Room · Media3/ExoPlayer.
+
+> IptvDoom es **solo un reproductor**: no incluye canales, listas ni contenido. Lee el [aviso legal](#aviso-legal).
+
+---
+
+## Funciones
+
+| Área | Qué incluye |
+|---|---|
+| Listas | M3U/M3U8 por URL, archivo local (selector del sistema o "Abrir con…") y Xtream Codes (directos, películas y series). Varias listas; una activa. Actualización manual y automática (WorkManager). |
+| Organización | Grupos automáticos (`group-title`, `#EXTGRP`, categorías Xtream), búsqueda con retardo, filtros Todos / Favoritos / Recientes, país (`tvg-country`) e idioma (`tvg-language`). Búsqueda global. |
+| EPG | XMLTV (también `.gz`), detecta `url-tvg` de la cabecera y la EPG de Xtream. Ahora / a continuación en la lista, guía por canal, recordatorios con notificación, desfase horario. |
+| Reproductor | Media3 ExoPlayer: HLS, DASH, RTSP, MPEG-TS, MP4/MKV. Pistas de audio y subtítulos, calidad (auto o fija, límites máx./mín.), formato de imagen, velocidad, PiP, segundo plano con controles en notificación y pantalla de bloqueo. |
+| Timeshift / catch-up | Pausa y retroceso en directos HLS con ventana DVR ("Ir al directo"); catch-up Xtream (`/timeshift/…`) y `catchup-source` de M3U desde la guía. |
+| Grabación | Directos MPEG-TS (copia de flujo) y HLS sin cifrar (descarga de segmentos). Se guardan en `Android/data/com.iptvdoom.app/files/Movies/IptvDoom`. |
+| VOD | Reanudación automática con botón "Empezar desde el inicio". |
+| Control parental | PIN (hash SHA-256 con sal), bloqueo de categorías con pulsación larga, ocultarlas, proteger ajustes. |
+| TV | Lanzador Leanback + banner, foco visible con D-pad, ↑/↓ y CH+/CH− cambian de canal, ←/→ buscan, OK muestra controles, teclas multimedia. |
+| Errores | Mensajes claros (canal caído, HTTP 401/403/404, URL inválida, formato no compatible, sin red), reintentos con espera exponencial, reconexión automática al volver la red, cambio automático a HLS si el flujo no tiene extensión. |
+| Ajustes | Buffer (preajustes), caché de VOD, decodificador hardware/software, calidad, reintentos, User-Agent, idiomas preferidos, temas (Doom, Tóxico, Océano, AMOLED) y animaciones. |
+
+## Estructura
+
+```
+IptvDoom/
+├── .github/workflows/build.yml      ← compila APK debug y release en cada push
+├── gradle/libs.versions.toml        ← todas las versiones en un sitio
+├── build.gradle.kts · settings.gradle.kts · gradle.properties
+└── app/
+    ├── build.gradle.kts             ← firma, R8, dependencias
+    └── src/main/java/com/iptvdoom/app/
+        ├── IptvDoomApp.kt           ← Hilt, WorkManager, canales de notificación, Coil
+        ├── di/                      ← Room y OkHttp
+        ├── domain/
+        │   ├── model/               ← Channel, Playlist, Program, PlaybackRequest…
+        │   └── usecase/             ← peticiones de reproducción y catch-up
+        ├── data/
+        │   ├── db/                  ← Room: entidades y DAOs
+        │   ├── parser/              ← M3U y XMLTV por streaming
+        │   ├── remote/              ← HTTP y API Xtream
+        │   ├── repository/          ← listas, canales, EPG, PIN
+        │   └── settings/            ← DataStore
+        ├── player/                  ← PlayerManager, PlayerActivity (PiP), sesión, pistas
+        ├── recording/               ← servicio de grabación
+        ├── reminders/               ← alarmas de la EPG
+        ├── work/                    ← actualización periódica
+        └── ui/                      ← Compose: tema, navegación, pantallas
+```
+
+## Decisiones técnicas (y por qué)
+
+- **Un módulo Gradle con capas por paquetes** (data / domain / ui / player) en lugar de varios módulos: misma separación MVVM, pero compila más rápido y es más difícil de romper al tocar Gradle. Si el proyecto crece, cada paquete se puede pasar a su propio módulo sin cambiar el código.
+- **Un solo ExoPlayer (`PlayerManager`, singleton)** compartido por la pantalla, el PiP y el `MediaSessionService`: así el segundo plano y la notificación no crean un segundo reproductor.
+- **`PlayerActivity` separada**: el PiP muestra solo el vídeo y la navegación principal no se reinicia.
+- **Parsers por streaming** (lectura línea a línea para M3U, `JsonReader` para Xtream, `XmlPullParser` para XMLTV): soportan listas de cientos de miles de entradas en TV con poca memoria.
+- **Room como fuente de verdad**: la interfaz observa `Flow`s; al actualizar una lista, los canales se sustituyen en una transacción y, si la descarga falla, se conserva la versión anterior.
+- **Claves de canal estables** (id Xtream o hash de la URL): favoritos e historial sobreviven a las actualizaciones.
+- **OkHttp en todo** (listas, EPG, logos y reproducción): un único pool de conexiones y el mismo User-Agent.
+- **Alarmas inexactas** para recordatorios: evitan pedir el permiso especial de alarmas exactas (avisan unos 2 min antes).
+
+## Compilar
+
+### Opción A — GitHub Actions (sin instalar nada)
+
+1. Sube el proyecto a tu repositorio `IptvDoom`.
+2. Cada push a `main` ejecuta **Compilar APK**. Al terminar, en la pestaña *Actions* → la ejecución → *Artifacts* → descarga `IptvDoom-apk`.
+3. Dentro vienen dos APK:
+   - `app-debug.apk` (paquete `com.iptvdoom.app.debug`, se puede instalar junto al release).
+   - `app-release.apk` firmado. Sin secretos configurados se firma con una **clave temporal** que cambia en cada compilación: sirve para probar, pero no podrás instalar una versión nueva encima sin desinstalar. Para actualizaciones, configura tu clave (ver *Firmar*).
+
+### Opción B — Android Studio
+
+1. Android Studio Ladybug (2024.2) o más reciente, con JDK 17.
+2. *File › Open* → carpeta `IptvDoom`. Espera a que sincronice Gradle.
+3. *Run ▶* en un móvil, emulador o Android TV (con depuración USB o ADB por red).
+
+### Opción C — Línea de comandos
+
+```bash
+# Requisitos: JDK 17 y Android SDK (ANDROID_HOME o local.properties con sdk.dir)
+./gradlew assembleDebug           # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease         # → app/build/outputs/apk/release/app-release.apk
+```
+
+## Firmar el release
+
+1. Crea tu clave **una sola vez** y guárdala bien (si la pierdes no podrás publicar actualizaciones):
+   ```bash
+   keytool -genkeypair -v -keystore iptvdoom.jks -alias iptvdoom \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. **Local**: copia `iptvdoom.jks` a la raíz del proyecto y crea `keystore.properties` (está en `.gitignore`, no se sube):
+   ```properties
+   storeFile=iptvdoom.jks
+   storePassword=TU_CONTRASEÑA
+   keyAlias=iptvdoom
+   keyPassword=TU_CONTRASEÑA
+   ```
+   Luego `./gradlew assembleRelease`.
+3. **GitHub Actions**: en el repo → *Settings › Secrets and variables › Actions* añade:
+   - `KEYSTORE_BASE64` → salida de `base64 -w0 iptvdoom.jks`
+   - `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
+
+   A partir de ahí, todos los release salen firmados con tu clave y se actualizan encima.
+
+Comprobar la firma: `apksigner verify --print-certs app-release.apk`.
+
+## Instalar y probar
+
+- **Móvil**: abre el APK (permite "instalar apps desconocidas" para tu navegador/gestor de archivos).
+- **Google TV / Android TV**: `adb connect IP_DE_LA_TV` y `adb install -r app-release.apk`, o usa una app tipo "Downloader"/"Send Files to TV". Activa *Opciones de desarrollador › Depuración por red* si usas ADB.
+- **Lista de prueba** (flujo público de ejemplo de Apple para HLS):
+  ```
+  #EXTM3U
+  #EXTINF:-1 tvg-id="test" group-title="Pruebas",Apple BipBop HLS
+  https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+  ```
+  Guárdala como `prueba.m3u` y ábrela desde *Listas › Añadir › Archivo*. Sirve para probar pistas de audio, subtítulos y calidades.
+- Lista de comprobación: añadir lista → grupos → búsqueda → reproducir → ↑/↓ para cambiar de canal → audio/subtítulos/calidad → Inicio (PiP) → volver → cortar la Wi-Fi (debe aparecer "Sin conexión" y reanudar sola) → favorito → bloquear categoría con PIN.
+
+## Limitaciones técnicas
+
+- No reproduce contenido con DRM (Widevine, etc.) de listas IPTV; tampoco graba HLS cifrado (AES/DRM).
+- El timeshift en directo depende de la fuente: requiere HLS con ventana DVR. Con MPEG-TS puro solo hay pausa dentro del buffer.
+- El catch-up necesita que el proveedor lo ofrezca (`tv_archive` en Xtream o `catchup-source` en M3U).
+- Cambiar el tamaño de la caché se aplica al reiniciar la app. Buffer y decodificador se aplican al siguiente canal.
+- La guía muestra como máximo 1500 canales a la vez para mantener la fluidez en TV.
+- Los recordatorios usan alarmas inexactas; en modo de ahorro extremo pueden llegar con algo de retraso.
+
+## Aviso legal
+
+- IptvDoom es un **reproductor multimedia**. No incluye, aloja, vende ni distribuye canales, listas, películas, series ni ningún otro contenido, ni ofrece listas preinstaladas.
+- **Eres el único responsable** de las listas, cuentas y fuentes que añades. Usa únicamente contenido al que tengas derecho legal de acceso: por ejemplo, el servicio IPTV de tu operador contratado, emisiones libres y públicas, o tu propio contenido.
+- Acceder a contenido protegido sin autorización puede infringir derechos de autor y la ley de tu país.
+- Los autores no se responsabilizan del uso que se haga de la aplicación. Si distribuyes la app (por ejemplo, en Google Play), revisa las políticas de la tienda sobre apps IPTV y no enlaces ni promociones fuentes no autorizadas.

@@ -1,0 +1,177 @@
+package com.iptvdoom.app.ui.screens.series
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import com.iptvdoom.app.data.remote.XtreamApi
+import com.iptvdoom.app.data.repository.ChannelRepository
+import com.iptvdoom.app.data.repository.PlaylistRepository
+import com.iptvdoom.app.domain.model.Channel
+import com.iptvdoom.app.domain.model.Episode
+import com.iptvdoom.app.domain.usecase.BuildPlaybackRequestUseCase
+import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.components.EmptyState
+import com.iptvdoom.app.ui.components.LoadingBox
+import com.iptvdoom.app.ui.components.formatDuration
+import com.iptvdoom.app.ui.components.tvFocus
+import com.iptvdoom.app.util.AppException
+import com.iptvdoom.app.util.toUserMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+sealed interface SeriesState {
+    data object Loading : SeriesState
+    data class Error(val message: String) : SeriesState
+    data class Loaded(val series: Channel, val episodes: List<Episode>) : SeriesState
+}
+
+@HiltViewModel
+class SeriesViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val channels: ChannelRepository,
+    private val playlists: PlaylistRepository,
+    private val xtream: XtreamApi,
+    val buildRequest: BuildPlaybackRequestUseCase,
+) : ViewModel() {
+    private val key: String = savedState["key"] ?: ""
+    private val _state = MutableStateFlow<SeriesState>(SeriesState.Loading)
+    val state: StateFlow<SeriesState> = _state.asStateFlow()
+
+    init { load() }
+
+    fun load() {
+        _state.value = SeriesState.Loading
+        viewModelScope.launch {
+            runCatching {
+                val s = channels.get(key) ?: throw AppException("La serie ya no existe.")
+                val p = playlists.get(s.playlistId) ?: throw AppException("La lista ya no existe.")
+                val acc = playlists.xtreamAccount(p) ?: throw AppException("Solo disponible en listas Xtream.")
+                val eps = xtream.seriesEpisodes(acc, s.seriesId ?: 0, p.userAgent)
+                SeriesState.Loaded(s, eps)
+            }.onSuccess { _state.value = it }
+                .onFailure { _state.value = SeriesState.Error(it.toUserMessage()) }
+        }
+    }
+}
+
+/** Ficha de una serie Xtream con selector de temporada y episodios. */
+@Composable
+fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
+    val vm: SeriesViewModel = hiltViewModel()
+    val state by vm.state.collectAsState()
+
+    when (val s = state) {
+        SeriesState.Loading -> LoadingBox("Cargando episodios…")
+        is SeriesState.Error -> EmptyState("No se pudo cargar", s.message) {
+            Button(onClick = vm::load, modifier = Modifier.tvFocus()) { Text("Reintentar") }
+        }
+        is SeriesState.Loaded -> {
+            val seasons = remember(s.episodes) { s.episodes.map { it.season }.distinct().sorted() }
+            var season by remember { mutableStateOf(seasons.firstOrNull() ?: 1) }
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                    IconButton(onClick = onBack, modifier = Modifier.tvFocus()) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+                    }
+                    AsyncImage(
+                        model = s.series.logo, contentDescription = s.series.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(120.dp).height(180.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                    )
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(s.series.name, style = MaterialTheme.typography.headlineMedium)
+                        s.series.rating?.let { Text("★ $it", color = MaterialTheme.colorScheme.secondary) }
+                        s.series.plot?.let {
+                            Text(it, maxLines = 5, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (s.episodes.isEmpty()) {
+                    EmptyState("Sin episodios", "El servidor no devolvió episodios para esta serie.")
+                    return@Column
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(seasons) { n ->
+                        FilterChip(
+                            selected = n == season, onClick = { season = n },
+                            label = { Text("Temporada $n") },
+                            modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
+                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(s.episodes.filter { it.season == season }, key = { it.id }) { ep ->
+                        EpisodeRow(ep) { main.play(vm.buildRequest.forEpisode(s.series, ep)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(ep: Episode, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().tvFocus(shape, 1.02f).clip(shape)
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(width = 128.dp, height = 72.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            if (ep.image != null) AsyncImage(ep.image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Text("E${ep.number}", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text("${ep.number}. ${ep.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ep.durationSecs?.let { Text(formatDuration(it * 1000), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ep.plot?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
