@@ -1,0 +1,110 @@
+package com.iptvdoom.app.data.integrations.stremio
+
+import android.util.Base64
+import com.iptvdoom.app.data.integrations.SecretKeys
+import com.iptvdoom.app.data.integrations.SecretStore
+import com.iptvdoom.app.data.settings.SettingsRepository
+import com.iptvdoom.app.data.settings.StreamLanguage
+import org.json.JSONArray
+import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Genera la URL de Comet ya configurada. Comet lee su configuración (modelo
+ * ConfigModel) como JSON codificado en base64 dentro de la ruta:
+ *   https://comet.elfhosted.com/<base64(JSON)>/manifest.json
+ * Los idiomas siguen RTN (códigos ISO de 2 letras): "la" = español latino,
+ * "es" = español. Todos los campos no indicados usan los valores por defecto.
+ */
+@Singleton
+class CometPreset @Inject constructor(
+    private val settings: SettingsRepository,
+    private val secrets: SecretStore,
+) {
+    data class Result(val url: String, val debrid: String?)
+
+    private val instance = "https://comet.elfhosted.com"
+
+    suspend fun build(): Result {
+        val s = settings.current()
+        val preferred = when (s.streamLanguage) {
+            StreamLanguage.LATINO -> listOf("la", "es")
+            StreamLanguage.CASTELLANO -> listOf("es", "la")
+            StreamLanguage.ENGLISH -> listOf("en")
+            StreamLanguage.NONE -> emptyList()
+        }
+        var service = "torrent"
+        var key = ""
+        var label: String? = null
+        secrets.get(SecretKeys.RD_TOKEN)?.let { service = "realdebrid"; key = it; label = "Real-Debrid" }
+        if (label == null) secrets.get(SecretKeys.TORBOX_KEY)?.let { service = "torbox"; key = it; label = "TorBox" }
+
+        val config = JSONObject()
+            .put("cachedOnly", false)
+            .put("removeTrash", true)
+            .put("resultFormat", JSONArray(listOf("all")))
+            .put("maxResultsPerResolution", 0)
+            // maxSize en bytes (0 = sin límite); el límite solo-4K lo aplica la app
+            .put("maxSize", if (s.max4kSizeGb > 0) s.max4kSizeGb.toLong() * 1024 * 1024 * 1024 else 0L)
+            .put("debridService", service)
+            .put("debridApiKey", key)
+            .put("debridStreamProxyPassword", "")
+            .put(
+                "languages",
+                JSONObject()
+                    .put("required", JSONArray())
+                    .put("exclude", JSONArray())
+                    .put("preferred", JSONArray(preferred)),
+            )
+        return Result("$instance/${encode(config.toString())}/manifest.json", label)
+    }
+
+    /**
+     * Comet decodifica con base64 estándar y el valor va en un segmento de la
+     * ruta, donde "/" o "+" romperían la URL. Para evitarlos se reescribe el
+     * JSON de forma equivalente (espacios entre elementos o caracteres
+     * escapados como \u00XX dentro de las cadenas) hasta que la base64 no
+     * los contenga. El JSON decodificado es idéntico.
+     */
+    private fun encode(json: String): String {
+        val safe = safeJsonForBase64(json) ?: json
+        return Base64.encodeToString(safe.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    }
+
+    private fun b64(text: String) = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+    private fun safeJsonForBase64(json: String): String? {
+        val sb = StringBuilder(json)
+        repeat(400) {
+            val encoded = b64(sb.toString())
+            val k = encoded.indexOfFirst { it == '/' || it == '+' }
+            if (k < 0) return sb.toString()
+            val bp = (k / 4) * 3
+            // ¿Qué posiciones están dentro de una cadena JSON?
+            val inStr = BooleanArray(sb.length + 1)
+            var str = false
+            var esc = false
+            for (i in sb.indices) {
+                inStr[i] = str
+                val c = sb[i]
+                if (str) {
+                    if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') str = false
+                } else if (c == '"') str = true
+            }
+            var fixed = false
+            for (q in listOf(bp, bp + 1, bp + 2, bp - 1, bp - 2, bp - 3).filter { it in 1 until sb.length }) {
+                val c = sb[q]
+                val prev = sb[q - 1]
+                if (inStr[q] && c != '"' && c != '\\' && prev != '\\' && c.code < 128 && !(q >= 2 && sb[q - 2] == '\\')) {
+                    sb.replace(q, q + 1, "\\u%04x".format(c.code)); fixed = true; break
+                }
+                if (!inStr[q] && (c in ",:{}[]\" " || prev in ",:{}[] ")) {
+                    sb.insert(q, ' '); fixed = true; break
+                }
+            }
+            if (!fixed) return null
+        }
+        return null
+    }
+}

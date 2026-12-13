@@ -41,6 +41,8 @@ import androidx.lifecycle.viewModelScope
 import com.iptvdoom.app.data.db.entity.AddonEntity
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
 import com.iptvdoom.app.data.integrations.stremio.TorrentioPreset
+import com.iptvdoom.app.data.integrations.stremio.CometPreset
+import com.iptvdoom.app.data.integrations.stremio.StremioClient
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.ChannelLogo
 import com.iptvdoom.app.ui.components.tvFocus
@@ -58,6 +60,8 @@ import javax.inject.Inject
 class AddonsViewModel @Inject constructor(
     val repo: AddonRepository,
     private val torrentio: TorrentioPreset,
+    private val comet: CometPreset,
+    private val client: StremioClient,
 ) : ViewModel() {
     val installed = repo.installed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _busy = MutableStateFlow(false)
@@ -90,6 +94,41 @@ class AddonsViewModel @Inject constructor(
                 onResult(
                     "Torrentio configurado: prioridad latino y máx. tamaño aplicado" +
                         (p.debrid?.let { " · con $it" } ?: " · sin debrid: configura Real-Debrid o TorBox para reproducir")
+                )
+            }.onFailure { onResult(it.toUserMessage()) }
+            _busy.value = false
+        }
+    }
+
+    /**
+     * Instala Comet con idioma preferido latino/español y tu debrid, y lo
+     * prueba pidiendo streams de una película conocida para detectar
+     * "configuración inválida" o "cuenta inválida" (Comet los devuelve como stream con ⚠).
+     */
+    fun installComet(onResult: (String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            runCatching {
+                val preset = comet.build()
+                installed.value.filter { it.entity.transportUrl.contains("comet.elfhosted.com") }
+                    .forEach { repo.remove(it.entity.transportUrl) }
+                val manifest = repo.install(preset.url)
+                val base = client.baseUrl(preset.url)
+                val probe = runCatching { client.getJson(manifest.name, client.resourceUrl(base, "stream", "movie", "tt0133093")) }.getOrNull()
+                val warning = probe?.optJSONArray("streams")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").contains("⚠") }
+                        ?.let { it.optString("description").ifBlank { it.optString("title") } }
+                }
+                Triple(preset, manifest, warning)
+            }.onSuccess { (p, m, warning) ->
+                onResult(
+                    when {
+                        warning != null -> "Comet instalado, pero avisa: $warning"
+                        p.debrid == null -> "${m.name} instalado (latino primero) sin debrid: configura Real-Debrid o TorBox para reproducir"
+                        else -> "${m.name} configurado: latino primero, máx. tamaño aplicado, con ${p.debrid}"
+                    }
                 )
             }.onFailure { onResult(it.toUserMessage()) }
             _busy.value = false
@@ -157,11 +196,12 @@ fun AddonsScreen(main: MainViewModel) {
                     Button(onClick = { vm.installTorrentio(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
                         Text("Configurar Torrentio (latino, 4K ≤ tamaño máx.)")
                     }
+                    Button(onClick = { vm.installComet(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
+                        Text("Configurar Comet (latino, tamaño máx.)")
+                    }
                     Text(
-                        "Comet: su configuración se genera cifrada en su propia página. Desde el móvil abre comet.elfhosted.com/configure, " +
-                            "elige tu servicio debrid y su clave, idioma preferido Latino/Spanish y tamaño máximo 20 GB, pulsa «Copy link» " +
-                            "y pégalo en Ajustes › Pasar listas con QR (campo Addon). Aunque no lo configures, la app ya pone primero " +
-                            "los enlaces latinos y oculta los 4K de más de 20 GB.",
+                        "Ambos usan la clave de Real-Debrid (o TorBox) guardada en Servicios. Además, la app siempre pone primero " +
+                            "los enlaces en tu idioma y oculta los 4K que pasan del tamaño máximo.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
