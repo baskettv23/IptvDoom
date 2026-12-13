@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -115,7 +116,7 @@ private fun typeLabel(t: String) = when (t) {
 
 /** Catálogos de los addons instalados, en filas, con búsqueda global. */
 @Composable
-fun DiscoverScreen(onOpen: (MetaPreview) -> Unit, onManageAddons: () -> Unit) {
+fun DiscoverScreen(onOpen: (MetaPreview) -> Unit, onManageAddons: () -> Unit, onSeeAll: (CatalogRef) -> Unit) {
     val vm: DiscoverViewModel = hiltViewModel()
     val rows by vm.rows.collectAsState()
     val results by vm.results.collectAsState()
@@ -156,7 +157,7 @@ fun DiscoverScreen(onOpen: (MetaPreview) -> Unit, onManageAddons: () -> Unit) {
                     val r = row
                     PosterRow(
                         "${ref.name} · ${typeLabel(ref.type)}  (${ref.sourceName})",
-                        r?.items, r?.error, onOpen,
+                        r?.items, r?.error, onOpen, onSeeAll = { onSeeAll(ref) },
                     )
                 }
             }
@@ -165,9 +166,15 @@ fun DiscoverScreen(onOpen: (MetaPreview) -> Unit, onManageAddons: () -> Unit) {
 }
 
 @Composable
-private fun PosterRow(title: String, metas: List<MetaPreview>?, error: String?, onOpen: (MetaPreview) -> Unit) {
+private fun PosterRow(
+    title: String, metas: List<MetaPreview>?, error: String?, onOpen: (MetaPreview) -> Unit,
+    onSeeAll: (() -> Unit)? = null,
+) {
     Column(Modifier.padding(vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+            if (onSeeAll != null) TextButton(onClick = onSeeAll, modifier = Modifier.tvFocus(RoundedCornerShape(16.dp))) { Text("Ver todo ›") }
+        }
         when {
             error != null -> Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
             metas == null -> Box(Modifier.height(60.dp).padding(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)) }

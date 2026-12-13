@@ -55,6 +55,8 @@ Cada servicio es un módulo independiente en `data/integrations/<servicio>/` que
 ### Catálogos de TMDb
 Con la clave de TMDb configurada, **Explorar** muestra arriba las filas de TMDb: tendencias, populares, en cines, mejor valoradas y próximos estrenos (películas), y tendencias, populares, en emisión y mejor valoradas (series), además de búsqueda. `TmdbContentSource` implementa la misma interfaz `ContentSource` que los addons. Al abrir un título se traduce al id IMDb y se piden los streams a los addons instalados; TMDb no da streams por sí mismo.
 
+**Todo el catálogo de TMDb:** las filas *Todas las películas* y *Todas las series* usan `/discover` con filtros de **género, año y orden** (populares, mejor valoradas, más recientes, taquilla, A-Z) y carga infinita en **Ver todo**. Hay además una fila por cada género. Límite de la API de TMDb: cada consulta llega como máximo a la página 500 (10 000 títulos); para llegar al resto se combinan filtros (por ejemplo, año por año).
+
 ### Nuvio
 **Nuvio no ofrece una API pública documentada.** Es una app cliente (alternativa a Stremio, código abierto) que usa addons de Stremio y además su propio sistema de *plugins*, que ejecutan código en el dispositivo y solo funcionan dentro de Nuvio. El antiguo addon "Nuvio Streams" ya no existe. **Alternativa más robusta, ya implementada:** como Nuvio se basa en el protocolo de addons de Stremio, cualquier URL de addon que uses en Nuvio funciona en IptvDoom desde la pantalla Addons. Los plugins propios de Nuvio no se soportan a propósito: dependen de código remoto sin un contrato público estable.
 

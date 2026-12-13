@@ -1,5 +1,6 @@
 package com.iptvdoom.app.data.integrations.tmdb
 
+import com.iptvdoom.app.domain.integrations.CatalogFilter
 import com.iptvdoom.app.domain.integrations.CatalogRef
 import com.iptvdoom.app.domain.integrations.ContentSource
 import com.iptvdoom.app.domain.integrations.ContentSourceProvider
@@ -49,31 +50,95 @@ class TmdbContentSource(private val tmdb: TmdbProvider) : ContentSource {
 
     private data class Def(val type: String, val id: String, val name: String, val path: String)
 
-    override fun catalogs(): List<CatalogRef> =
-        defs.map { CatalogRef(sourceId, name, it.type, it.id, it.name, searchable = false, requiresExtra = false, genres = emptyList()) } +
-            // Catálogos solo de búsqueda (no salen como fila, sí en el buscador)
-            listOf("movie", "series").map {
-                CatalogRef(sourceId, name, it, "search", "Búsqueda", searchable = true, requiresExtra = true, genres = emptyList())
-            }
+    // Géneros oficiales de TMDb (ids estables de la API)
+    private val movieGenres = listOf(
+        "28" to "Acción", "12" to "Aventura", "16" to "Animación", "35" to "Comedia", "80" to "Crimen",
+        "99" to "Documental", "18" to "Drama", "10751" to "Familia", "14" to "Fantasía", "36" to "Historia",
+        "27" to "Terror", "10402" to "Música", "9648" to "Misterio", "10749" to "Romance",
+        "878" to "Ciencia ficción", "10770" to "Película de TV", "53" to "Suspense", "10752" to "Bélica", "37" to "Western",
+    )
+    private val tvGenres = listOf(
+        "10759" to "Acción y aventura", "16" to "Animación", "35" to "Comedia", "80" to "Crimen",
+        "99" to "Documental", "18" to "Drama", "10751" to "Familia", "10762" to "Infantil", "9648" to "Misterio",
+        "10763" to "Noticias", "10764" to "Reality", "10765" to "Ciencia ficción y fantasía", "10766" to "Telenovela",
+        "10767" to "Entrevistas", "10768" to "Guerra y política", "37" to "Western",
+    )
+    private val movieSorts = listOf(
+        "popularity.desc" to "Más populares", "vote_average.desc" to "Mejor valoradas",
+        "primary_release_date.desc" to "Más recientes", "revenue.desc" to "Más taquilleras",
+        "original_title.asc" to "Título A-Z",
+    )
+    private val tvSorts = listOf(
+        "popularity.desc" to "Más populares", "vote_average.desc" to "Mejor valoradas",
+        "first_air_date.desc" to "Más recientes", "original_name.asc" to "Título A-Z",
+    )
+    private val years: List<Pair<String, String>> =
+        (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1 downTo 1900).map { it.toString() to it.toString() }
+
+    private fun filtersFor(type: String, withGenre: Boolean): List<CatalogFilter> = buildList {
+        if (withGenre) add(CatalogFilter("genre", "Género", if (type == "series") tvGenres else movieGenres))
+        add(CatalogFilter("year", "Año", years))
+        add(CatalogFilter("sort", "Orden", if (type == "series") tvSorts else movieSorts))
+    }
+
+    override fun catalogs(): List<CatalogRef> = buildList {
+        // Todo el catálogo, con filtros (se recorre con "Ver todo")
+        add(CatalogRef(sourceId, name, "movie", "all", "Todas las películas", false, false, filtersFor("movie", true)))
+        add(CatalogRef(sourceId, name, "series", "all", "Todas las series", false, false, filtersFor("series", true)))
+        defs.forEach { add(CatalogRef(sourceId, name, it.type, it.id, it.name, searchable = false, requiresExtra = false)) }
+        // Una fila por género
+        movieGenres.forEach { (gid, label) ->
+            add(CatalogRef(sourceId, name, "movie", "genre_$gid", "Películas · $label", false, false, filtersFor("movie", false)))
+        }
+        tvGenres.forEach { (gid, label) ->
+            add(CatalogRef(sourceId, name, "series", "genre_$gid", "Series · $label", false, false, filtersFor("series", false)))
+        }
+        // Solo búsqueda (no sale como fila)
+        listOf("movie", "series").forEach {
+            add(CatalogRef(sourceId, name, it, "search", "Búsqueda", searchable = true, requiresExtra = true))
+        }
+    }
 
     private fun tvOrMovie(type: String) = if (type == "series") "tv" else "movie"
 
-    override suspend fun catalog(ref: CatalogRef, search: String?, genre: String?, skip: Int): List<MetaPreview> {
-        val page = (skip / 20 + 1).toString()
-        val json = if (ref.id == "search") {
-            if (search.isNullOrBlank()) return emptyList()
-            tmdb.request("/search/${tvOrMovie(ref.type)}", mapOf("query" to search, "language" to "es-ES", "page" to page))
-        } else {
-            val def = defs.firstOrNull { it.type == ref.type && it.id == ref.id } ?: return emptyList()
-            tmdb.request(def.path, mapOf("language" to "es-ES", "region" to "US", "page" to page))
+    override suspend fun catalog(ref: CatalogRef, search: String?, filters: Map<String, String>, skip: Int): List<MetaPreview> {
+        val pageNum = skip / 20 + 1
+        if (pageNum > 500) return emptyList() // TMDb no sirve más allá de la página 500
+        val page = pageNum.toString()
+        val tv = ref.type == "series"
+        val json = when {
+            ref.id == "search" -> {
+                if (search.isNullOrBlank()) return emptyList()
+                tmdb.request("/search/${tvOrMovie(ref.type)}", mapOf("query" to search, "language" to "es-ES", "page" to page))
+            }
+            ref.id == "all" || ref.id.startsWith("genre_") -> {
+                // /discover: recorre todo el catálogo con filtros
+                val genre = ref.id.removePrefix("genre_").takeIf { ref.id.startsWith("genre_") } ?: filters["genre"]
+                val sort = filters["sort"] ?: "popularity.desc"
+                tmdb.request(
+                    "/discover/${tvOrMovie(ref.type)}",
+                    mapOf(
+                        "language" to "es-ES", "page" to page, "sort_by" to sort, "include_adult" to "false",
+                        "with_genres" to genre,
+                        (if (tv) "first_air_date_year" else "primary_release_year") to filters["year"],
+                        // Con orden por nota, exigir votos para evitar títulos con 1 voto
+                        "vote_count.gte" to if (sort.startsWith("vote_average")) "200" else null,
+                    ),
+                )
+            }
+            else -> {
+                val def = defs.firstOrNull { it.type == ref.type && it.id == ref.id } ?: return emptyList()
+                tmdb.request(def.path, mapOf("language" to "es-ES", "page" to page))
+            }
         }
+        if (pageNum > json.optInt("total_pages", 1)) return emptyList()
         val arr = json.optJSONArray("results") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { r ->
-            val date = r.optString(if (ref.type == "series") "first_air_date" else "release_date")
+            val date = r.optString(if (tv) "first_air_date" else "release_date")
             MetaPreview(
                 id = "tmdb:${r.optInt("id")}",
                 type = ref.type,
-                name = r.optString(if (ref.type == "series") "name" else "title"),
+                name = r.optString(if (tv) "name" else "title"),
                 poster = r.optString("poster_path").takeIf { it.startsWith("/") }?.let { "$img/w342$it" },
                 landscape = false,
                 description = r.optString("overview").takeIf { it.isNotBlank() },

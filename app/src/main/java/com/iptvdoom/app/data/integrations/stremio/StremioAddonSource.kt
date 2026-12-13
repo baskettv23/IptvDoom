@@ -1,5 +1,6 @@
 package com.iptvdoom.app.data.integrations.stremio
 
+import com.iptvdoom.app.domain.integrations.CatalogFilter
 import com.iptvdoom.app.domain.integrations.CatalogRef
 import com.iptvdoom.app.domain.integrations.ContentSource
 import com.iptvdoom.app.domain.integrations.ErrorKind
@@ -30,14 +31,16 @@ class StremioAddonSource(
                 name = c.name,
                 searchable = c.extras.any { it.name == "search" },
                 requiresExtra = c.extras.any { it.isRequired },
-                genres = c.extras.firstOrNull { it.name == "genre" }?.options.orEmpty(),
+                filters = c.extras.filter { it.options.isNotEmpty() && it.name != "search" }.map { e ->
+                    CatalogFilter(e.name, if (e.name == "genre") "Género" else e.name.replaceFirstChar { it.uppercase() }, e.options.map { it to it })
+                },
             )
         }
 
-    override suspend fun catalog(ref: CatalogRef, search: String?, genre: String?, skip: Int): List<MetaPreview> {
+    override suspend fun catalog(ref: CatalogRef, search: String?, filters: Map<String, String>, skip: Int): List<MetaPreview> {
         val extra = buildMap {
             if (!search.isNullOrBlank()) put("search", search)
-            if (!genre.isNullOrBlank()) put("genre", genre)
+            filters.forEach { (k, v) -> if (v.isNotBlank()) put(k, v) }
             if (skip > 0) put("skip", skip.toString())
         }
         val json = try {

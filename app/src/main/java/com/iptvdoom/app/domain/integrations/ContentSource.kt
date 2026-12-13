@@ -13,7 +13,14 @@ interface ContentSource {
 
     /** Catálogos que ofrece (vacío si solo da metadatos o streams). */
     fun catalogs(): List<CatalogRef>
-    suspend fun catalog(ref: CatalogRef, search: String? = null, genre: String? = null, skip: Int = 0): List<MetaPreview>
+    /**
+     * Página de un catálogo. [filters] usa los nombres de [CatalogRef.filters]
+     * (p. ej. genre, year, sort). [skip] = elementos ya cargados (paginación).
+     * Lista vacía = no hay más.
+     */
+    suspend fun catalog(
+        ref: CatalogRef, search: String? = null, filters: Map<String, String> = emptyMap(), skip: Int = 0,
+    ): List<MetaPreview>
 
     fun supportsMeta(type: String, id: String): Boolean
     suspend fun meta(type: String, id: String): MetaDetail?
@@ -42,8 +49,12 @@ data class CatalogRef(
     val searchable: Boolean,
     /** El catálogo exige un parámetro (search/genre) para responder. */
     val requiresExtra: Boolean,
-    val genres: List<String>,
+    /** Filtros que admite (género, año, orden…). */
+    val filters: List<CatalogFilter> = emptyList(),
 )
+
+/** Filtro de catálogo: nombre del parámetro y opciones (valor → etiqueta). */
+data class CatalogFilter(val name: String, val label: String, val options: List<Pair<String, String>>)
 
 /** Elemento resumido de un catálogo. */
 data class MetaPreview(

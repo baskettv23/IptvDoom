@@ -64,6 +64,7 @@ import com.iptvdoom.app.ui.screens.debrid.DebridScreen
 import com.iptvdoom.app.ui.screens.addons.AddonsScreen
 import com.iptvdoom.app.ui.screens.discover.AddonDetailScreen
 import com.iptvdoom.app.ui.screens.discover.DiscoverScreen
+import com.iptvdoom.app.ui.screens.discover.CatalogGridScreen
 import com.iptvdoom.app.ui.screens.integrations.IntegrationsScreen
 import com.iptvdoom.app.ui.screens.movie.MovieDetailScreen
 import com.iptvdoom.app.ui.components.tvFocus
@@ -204,6 +205,23 @@ fun AppRoot(vm: MainViewModel) {
                             DiscoverScreen(
                                 onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
                                 onManageAddons = { nav.navigateTop(Dest.ADDONS.route) },
+                                onSeeAll = { ref ->
+                                    val e = { s: String -> android.net.Uri.encode(s) }
+                                    nav.navigate("catalog/${e(ref.sourceId)}/${e(ref.type)}/${e(ref.id)}")
+                                },
+                            )
+                        }
+                        composable(
+                            "catalog/{source}/{type}/{catalog}",
+                            arguments = listOf(
+                                navArgument("source") { type = NavType.StringType },
+                                navArgument("type") { type = NavType.StringType },
+                                navArgument("catalog") { type = NavType.StringType },
+                            ),
+                        ) {
+                            CatalogGridScreen(
+                                onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
+                                onBack = { nav.popBackStack() },
                             )
                         }
                         composable(
