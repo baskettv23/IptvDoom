@@ -15,6 +15,10 @@ import com.iptvdoom.app.data.db.entity.EpgChannelEntity
 import com.iptvdoom.app.data.db.entity.EpgProgramEntity
 import com.iptvdoom.app.data.db.entity.FavoriteEntity
 import com.iptvdoom.app.data.db.entity.HistoryEntity
+import com.iptvdoom.app.data.db.entity.MetadataCacheEntity
+import com.iptvdoom.app.data.db.dao.MetadataDao
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.iptvdoom.app.data.db.entity.LockedGroupEntity
 import com.iptvdoom.app.data.db.entity.PlaylistEntity
 import com.iptvdoom.app.data.db.entity.RecordingEntity
@@ -25,8 +29,9 @@ import com.iptvdoom.app.data.db.entity.ReminderEntity
         PlaylistEntity::class, ChannelEntity::class, FavoriteEntity::class,
         HistoryEntity::class, EpgProgramEntity::class, EpgChannelEntity::class,
         ReminderEntity::class, LockedGroupEntity::class, RecordingEntity::class,
+        MetadataCacheEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,4 +43,20 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun lockedGroupDao(): LockedGroupDao
     abstract fun recordingDao(): RecordingDao
+    abstract fun metadataDao(): MetadataDao
+
+    companion object {
+        /** v1 → v2: añade la caché de metadatos sin borrar listas ni favoritos. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `metadata_cache` (" +
+                        "`key` TEXT NOT NULL, `title` TEXT NOT NULL, `year` INTEGER, `overview` TEXT, " +
+                        "`posterUrl` TEXT, `backdropUrl` TEXT, `rating` REAL, `genres` TEXT, " +
+                        "`runtimeMinutes` INTEGER, `imdbId` TEXT, `tmdbId` INTEGER, `source` TEXT NOT NULL, " +
+                        "`fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))"
+                )
+            }
+        }
+    }
 }

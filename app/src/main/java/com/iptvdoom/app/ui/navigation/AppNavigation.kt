@@ -12,7 +12,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Movie
@@ -54,6 +57,10 @@ import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.UiEvent
 import com.iptvdoom.app.ui.components.OfflineBanner
 import com.iptvdoom.app.ui.components.PinDialog
+import com.iptvdoom.app.ui.components.UpdateDialog
+import com.iptvdoom.app.ui.screens.debrid.DebridScreen
+import com.iptvdoom.app.ui.screens.integrations.IntegrationsScreen
+import com.iptvdoom.app.ui.screens.movie.MovieDetailScreen
 import com.iptvdoom.app.ui.components.tvFocus
 import com.iptvdoom.app.ui.screens.epg.GuideScreen
 import com.iptvdoom.app.ui.screens.favorites.FavoritesScreen
@@ -74,7 +81,9 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector) {
     FAVORITES("favorites", "Favoritos", Icons.Default.Favorite),
     SEARCH("search", "Buscar", Icons.Default.Search),
     RECORDINGS("recordings", "Grabaciones", Icons.Default.FiberManualRecord),
+    CLOUD("cloud", "Nube", Icons.Default.Cloud),
     PLAYLISTS("playlists", "Listas", Icons.AutoMirrored.Filled.PlaylistPlay),
+    SERVICES("services", "Servicios", Icons.Default.Extension),
     SETTINGS("settings", "Ajustes", Icons.Default.Settings),
     MORE("more", "Más", Icons.Default.Menu),
 }
@@ -96,10 +105,14 @@ fun AppRoot(vm: MainViewModel) {
             when (e) {
                 UiEvent.OpenPlayer -> PlayerActivity.start(context)
                 is UiEvent.OpenSeries -> nav.navigate("seriesDetail/${android.net.Uri.encode(e.key)}")
+                is UiEvent.OpenMovie -> nav.navigate("movieDetail/${android.net.Uri.encode(e.key)}")
                 is UiEvent.Message -> snackbar.showSnackbar(e.text)
             }
         }
     }
+
+    // Diálogo del actualizador (al iniciar si hay versión nueva o desde el botón)
+    UpdateDialog(vm)
 
     if (pinRequest != null) {
         PinDialog(
@@ -149,6 +162,14 @@ fun AppRoot(vm: MainViewModel) {
                                     modifier = Modifier.tvFocus(),
                                 )
                             }
+                            // Botón de actualización de la APK
+                            NavigationRailItem(
+                                selected = false,
+                                onClick = vm::checkUpdate,
+                                icon = { Icon(Icons.Default.SystemUpdate, "Actualizar") },
+                                label = { Text("Actualizar") },
+                                modifier = Modifier.tvFocus(),
+                            )
                         }
                     }
                 }
@@ -169,7 +190,13 @@ fun AppRoot(vm: MainViewModel) {
                         composable(Dest.RECORDINGS.route) { RecordingsScreen(vm) }
                         composable(Dest.PLAYLISTS.route) { PlaylistsScreen(vm) }
                         composable(Dest.SETTINGS.route) { SettingsScreen(vm) }
-                        composable(Dest.MORE.route) { MoreScreen(onOpen = { nav.navigate(it.route) }) }
+                        composable(Dest.CLOUD.route) { DebridScreen(vm, onOpenServices = { nav.navigateTop(Dest.SERVICES.route) }) }
+                        composable(Dest.SERVICES.route) { IntegrationsScreen() }
+                        composable(Dest.MORE.route) { MoreScreen(onOpen = { nav.navigate(it.route) }, onUpdate = vm::checkUpdate) }
+                        composable(
+                            "movieDetail/{key}",
+                            arguments = listOf(navArgument("key") { type = NavType.StringType }),
+                        ) { MovieDetailScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(
                             "seriesDetail/{key}",
                             arguments = listOf(navArgument("key") { type = NavType.StringType }),

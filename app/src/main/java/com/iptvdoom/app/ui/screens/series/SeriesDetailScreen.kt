@@ -42,7 +42,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import com.iptvdoom.app.data.integrations.MetadataRepository
 import com.iptvdoom.app.data.remote.XtreamApi
+import com.iptvdoom.app.domain.integrations.MediaKind
+import com.iptvdoom.app.domain.integrations.MediaMetadata
 import com.iptvdoom.app.data.repository.ChannelRepository
 import com.iptvdoom.app.data.repository.PlaylistRepository
 import com.iptvdoom.app.domain.model.Channel
@@ -65,7 +68,7 @@ import javax.inject.Inject
 sealed interface SeriesState {
     data object Loading : SeriesState
     data class Error(val message: String) : SeriesState
-    data class Loaded(val series: Channel, val episodes: List<Episode>) : SeriesState
+    data class Loaded(val series: Channel, val episodes: List<Episode>, val meta: MediaMetadata? = null) : SeriesState
 }
 
 @HiltViewModel
@@ -74,6 +77,7 @@ class SeriesViewModel @Inject constructor(
     private val channels: ChannelRepository,
     private val playlists: PlaylistRepository,
     private val xtream: XtreamApi,
+    private val metadata: MetadataRepository,
     val buildRequest: BuildPlaybackRequestUseCase,
 ) : ViewModel() {
     private val key: String = savedState["key"] ?: ""
@@ -90,7 +94,9 @@ class SeriesViewModel @Inject constructor(
                 val p = playlists.get(s.playlistId) ?: throw AppException("La lista ya no existe.")
                 val acc = playlists.xtreamAccount(p) ?: throw AppException("Solo disponible en listas Xtream.")
                 val eps = xtream.seriesEpisodes(acc, s.seriesId ?: 0, p.userAgent)
-                SeriesState.Loaded(s, eps)
+                // Ficha opcional (TMDb/OMDb): sinopsis, póster e ids para Trakt
+                val meta = runCatching { metadata.forItem(s.key, s.name, MediaKind.SERIES) }.getOrNull()
+                SeriesState.Loaded(s, eps, meta)
             }.onSuccess { _state.value = it }
                 .onFailure { _state.value = SeriesState.Error(it.toUserMessage()) }
         }
@@ -117,15 +123,17 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
                     }
                     AsyncImage(
-                        model = s.series.logo, contentDescription = s.series.name,
+                        model = s.meta?.posterUrl ?: s.series.logo, contentDescription = s.series.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.width(120.dp).height(180.dp).clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surface),
                     )
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(s.series.name, style = MaterialTheme.typography.headlineMedium)
-                        s.series.rating?.let { Text("★ $it", color = MaterialTheme.colorScheme.secondary) }
-                        s.series.plot?.let {
+                        (s.meta?.rating?.let { "%.1f".format(it) } ?: s.series.rating)?.let {
+                            Text("★ $it" + (s.meta?.genres?.let { g -> "  ·  $g" } ?: ""), color = MaterialTheme.colorScheme.secondary)
+                        }
+                        (s.meta?.overview ?: s.series.plot)?.let {
                             Text(it, maxLines = 5, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -148,7 +156,7 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                 }
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(s.episodes.filter { it.season == season }, key = { it.id }) { ep ->
-                        EpisodeRow(ep) { main.play(vm.buildRequest.forEpisode(s.series, ep)) }
+                        EpisodeRow(ep) { main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) }
                     }
                 }
             }

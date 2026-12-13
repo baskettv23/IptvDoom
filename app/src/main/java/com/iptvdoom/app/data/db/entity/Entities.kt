@@ -154,3 +154,22 @@ data class GroupCountRow(
 
 fun PlaylistType.dbValue() = name
 fun ContentType.dbValue() = name
+
+/** Caché de fichas de TMDb/OMDb por elemento (evita repetir peticiones). */
+@Entity(tableName = "metadata_cache")
+data class MetadataCacheEntity(
+    @PrimaryKey val key: String,
+    val title: String,
+    val year: Int?,
+    val overview: String?,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val rating: Double?,
+    val genres: String?,
+    val runtimeMinutes: Int?,
+    val imdbId: String?,
+    val tmdbId: Int?,
+    /** Servicio de origen; "NONE" si no se encontró (para no reintentar en cada visita). */
+    val source: String,
+    val fetchedAt: Long,
+)

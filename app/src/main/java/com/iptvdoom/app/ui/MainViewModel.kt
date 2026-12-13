@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iptvdoom.app.data.repository.ChannelRepository
+import com.iptvdoom.app.data.update.AppUpdater
+import com.iptvdoom.app.data.update.ReleaseInfo
+import com.iptvdoom.app.data.update.UpdateState
 import com.iptvdoom.app.data.repository.ParentalRepository
 import com.iptvdoom.app.data.repository.PlaylistRepository
 import com.iptvdoom.app.data.settings.AppSettings
@@ -30,6 +33,7 @@ import javax.inject.Inject
 sealed interface UiEvent {
     data object OpenPlayer : UiEvent
     data class OpenSeries(val key: String) : UiEvent
+    data class OpenMovie(val key: String) : UiEvent
     data class Message(val text: String) : UiEvent
 }
 
@@ -44,8 +48,25 @@ class MainViewModel @Inject constructor(
     private val channels: ChannelRepository,
     private val parental: ParentalRepository,
     private val player: PlayerManager,
+    private val updater: AppUpdater,
     network: NetworkMonitor,
 ) : ViewModel() {
+
+    /** Estado del actualizador (diálogo global). */
+    val update: StateFlow<UpdateState> = updater.state
+
+    init {
+        // Comprobación silenciosa al abrir: solo avisa si hay versión nueva
+        viewModelScope.launch { updater.check(silent = true) }
+    }
+
+    fun checkUpdate() { viewModelScope.launch { updater.check(silent = false) } }
+    fun downloadUpdate(release: ReleaseInfo) { viewModelScope.launch { updater.download(release) } }
+    fun dismissUpdate() = updater.reset()
+    fun updatePermissionGranted() = updater.permissionGranted()
+    fun installIntent(file: java.io.File) = updater.installIntent(file)
+    fun permissionIntent() = updater.permissionIntent()
+
 
     val settings: StateFlow<AppSettings?> =
         settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -76,6 +97,8 @@ class MainViewModel @Inject constructor(
             withParentalCheck(channel.playlistId, channel.group) {
                 if (channel.type == ContentType.SERIES && channel.seriesId != null) {
                     _events.trySend(UiEvent.OpenSeries(channel.key))
+                } else if (channel.type == ContentType.MOVIE) {
+                    _events.trySend(UiEvent.OpenMovie(channel.key)) // ficha con TMDb/OMDb
                 } else {
                     player.playChannel(channel)
                     _events.trySend(UiEvent.OpenPlayer)

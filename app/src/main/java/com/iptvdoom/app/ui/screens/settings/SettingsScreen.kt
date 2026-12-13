@@ -230,6 +230,13 @@ fun SettingsScreen(main: MainViewModel) {
         item { Section("Datos") }
         item { Pref("Borrar historial", "Recientes y puntos de reanudación") { vm.clearHistory { main.message("Historial borrado") } } }
 
+        item { Section("Actualizaciones") }
+        item {
+            Pref("Buscar actualización", "Versión instalada ${BuildConfig.VERSION_NAME} · descarga la última de GitHub") {
+                main.checkUpdate()
+            }
+        }
+
         item { Section("Acerca de") }
         item { Pref("IptvDoom ${BuildConfig.VERSION_NAME}", "Aviso legal y condiciones de uso") { legal = true } }
     }

@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write   # necesario para publicar la release que usa el actualizador
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,12 +27,8 @@ jobs:
       - name: Permisos de gradlew
         run: chmod +x gradlew
 
-      - name: APK debug
-        run: ./gradlew assembleDebug --stacktrace
-
-      # Firma release: usa los secretos del repo si existen. Si no, crea una
-      # clave temporal (sirve para probar, pero no para actualizar encima).
-      - name: Preparar clave de firma
+      # Si configuras tus propios secretos, se usan en lugar de la clave del repo.
+      - name: Clave de firma propia (opcional)
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -37,28 +36,40 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            echo "$KEYSTORE_B64" | base64 -d > own-release.jks
+            echo "IPTVDOOM_KEYSTORE_FILE=own-release.jks" >> $GITHUB_ENV
             echo "IPTVDOOM_KEYSTORE_PASSWORD=$KS_PASS" >> $GITHUB_ENV
             echo "IPTVDOOM_KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
             echo "IPTVDOOM_KEY_PASSWORD=$KEY_PASS" >> $GITHUB_ENV
+            echo "Usando la clave de los secretos"
           else
-            keytool -genkeypair -v -keystore release.jks -alias iptvdoom \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass temporal123 -keypass temporal123 \
-              -dname "CN=IptvDoom, O=IptvDoom, C=PR"
-            echo "IPTVDOOM_KEYSTORE_PASSWORD=temporal123" >> $GITHUB_ENV
-            echo "IPTVDOOM_KEY_ALIAS=iptvdoom" >> $GITHUB_ENV
-            echo "IPTVDOOM_KEY_PASSWORD=temporal123" >> $GITHUB_ENV
+            echo "Usando la clave estable del repositorio (keystore/)"
           fi
-          echo "IPTVDOOM_KEYSTORE_FILE=release.jks" >> $GITHUB_ENV
 
-      - name: APK release firmado
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Compilar APK debug y release
+        run: ./gradlew assembleDebug assembleRelease --stacktrace
 
-      - name: Subir APKs
+      - name: Preparar archivos
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/IptvDoom.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/IptvDoom-debug.apk
+
+      - name: Subir APKs (artefacto)
         uses: actions/upload-artifact@v4
         with:
           name: IptvDoom-apk
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+          path: dist/*.apk
+
+      # Release que consulta el botón "Buscar actualización" de la app
+      - name: Publicar release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: IptvDoom 1.0.${{ github.run_number }}
+          body: |
+            Compilación automática desde ${{ github.sha }}.
+            ${{ github.event.head_commit.message }}
+          files: dist/IptvDoom.apk
+          make_latest: true

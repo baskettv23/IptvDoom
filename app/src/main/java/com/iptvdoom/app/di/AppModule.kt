@@ -21,7 +21,8 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "iptvdoom.db")
-            // Versión 1: si en el futuro cambia el esquema, añadir migraciones aquí.
+            // Migraciones explícitas: conservan listas, favoritos e historial
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration()
             .build()
 

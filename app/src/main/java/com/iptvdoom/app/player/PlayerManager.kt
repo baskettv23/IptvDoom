@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.iptvdoom.app.data.integrations.ScrobbleCoordinator
 import com.iptvdoom.app.data.repository.ChannelRepository
 import com.iptvdoom.app.data.settings.AppSettings
 import com.iptvdoom.app.data.settings.DecoderMode
@@ -82,6 +83,7 @@ class PlayerManager @Inject constructor(
     private val channels: ChannelRepository,
     private val network: NetworkMonitor,
     private val buildRequest: BuildPlaybackRequestUseCase,
+    private val scrobbler: ScrobbleCoordinator,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -267,6 +269,8 @@ class PlayerManager @Inject constructor(
             val dur = prevPlayer.duration
             scope.launch { channels.markWatched(prev.key, prev.title, pos, dur) }
         }
+        if (prev?.tracking != null) scrobbler.onStop(progressPercent())
+        scrobbleActive = false
         // El estado se publica ya, para que PlayerActivity lo encuentre al abrirse
         retryJob?.cancel()
         attempt = 0
@@ -344,6 +348,8 @@ class PlayerManager @Inject constructor(
 
     /** Para y libera la sesión (al salir del reproductor con "atrás"). */
     fun stop() {
+        if (_request.value?.tracking != null) scrobbler.onStop(progressPercent())
+        scrobbleActive = false
         // Capturar la posición antes de limpiar para la reanudación VOD
         val req = _request.value
         val p = _player
@@ -379,7 +385,30 @@ class PlayerManager @Inject constructor(
         _status.value = PlaybackStatus.Loading
     }
 
+    /** Progreso del contenido actual en % (para Trakt). */
+    private fun progressPercent(): Float {
+        val p = _player ?: return 0f
+        val d = p.duration
+        return if (d == C.TIME_UNSET || d <= 0) 0f else (p.currentPosition * 100f / d).coerceIn(0f, 100f)
+    }
+
+    private var scrobbleActive = false
+
     private val listener = object : Player.Listener {
+        /** Inicio/pausa para el seguimiento: solo pausas del usuario, no cortes de buffer. */
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val req = _request.value ?: return
+            if (req.tracking == null) return
+            val p = _player ?: return
+            if (isPlaying && !scrobbleActive) {
+                scrobbleActive = true
+                scrobbler.onPlay(req.tracking, progressPercent())
+            } else if (!isPlaying && scrobbleActive && !p.playWhenReady && p.playbackState == Player.STATE_READY) {
+                scrobbleActive = false
+                scrobbler.onPause(progressPercent())
+            }
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
@@ -390,6 +419,7 @@ class PlayerManager @Inject constructor(
                     _status.value = PlaybackStatus.Loading
                 }
                 Player.STATE_ENDED -> {
+                    if (_request.value?.tracking != null) { scrobbler.onStop(100f); scrobbleActive = false }
                     scope.launch {
                         // VOD terminado: se guarda como visto completo
                         _request.value?.let { r ->

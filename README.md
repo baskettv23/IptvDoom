@@ -23,6 +23,37 @@ Kotlin · Jetpack Compose · MVVM · Hilt · Room · Media3/ExoPlayer.
 | Errores | Mensajes claros (canal caído, HTTP 401/403/404, URL inválida, formato no compatible, sin red), reintentos con espera exponencial, reconexión automática al volver la red, cambio automático a HLS si el flujo no tiene extensión. |
 | Ajustes | Buffer (preajustes), caché de VOD, decodificador hardware/software, calidad, reintentos, User-Agent, idiomas preferidos, temas (Doom, Tóxico, Océano, AMOLED) y animaciones. |
 
+## Servicios integrados
+
+Cada servicio es un módulo independiente en `data/integrations/<servicio>/` que implementa una interfaz de dominio (`domain/integrations`). Se registran con Hilt en `di/IntegrationsModule.kt`: para quitar uno basta con borrar su línea y su paquete. Todas las claves se guardan **cifradas con el Android Keystore** (AES-256-GCM) y se configuran en la pantalla **Servicios**.
+
+| Servicio | Interfaz | Para qué | Clave | Errores propios que se traducen |
+|---|---|---|---|---|
+| Real-Debrid | `DebridService` | Ver y reproducir tus torrents en la nube; añadir magnets | Token de real-debrid.com/apitoken | `error_code` de RD: token inválido, premium requerido, límites de tráfico/descargas, archivo no disponible o infractor, mantenimiento |
+| TorBox | `DebridService` | Igual que RD, con enlaces directos `requestdl` | API key de torbox.app › Settings | Campo `error`: `BAD_TOKEN`, `PLAN_RESTRICTED_FEATURE`, `ACTIVE_LIMIT`, `DOWNLOAD_NOT_CACHED`, `*_ERROR` del servidor… |
+| TMDb | `MetadataProvider` (prioridad 1) | Fichas en español: póster, fondo, sinopsis, géneros, nota e ids IMDb/TMDb | API key v3 o token v4 (gratis) | `status_code` 7/10 (clave), 34 (no existe), 25 (límite) |
+| OMDb | `MetadataProvider` (respaldo) | Ficha y nota IMDb si TMDb no encuentra | API key gratis (1000/día) | `Response:False` + `Error` (clave inválida, límite diario) |
+| Trakt | `TrackingService` | Seguimiento: registra lo que ves (scrobble inicio/pausa/fin) y tu historial | Client ID + Secret de tu app en trakt.tv/oauth/applications; inicio de sesión por código en trakt.tv/activate | 401 (renueva el token solo), 403, 420 (límite sin VIP), 423, 426 (VIP), 429 (Retry-After) |
+
+- Las películas abren una **ficha** con datos de TMDb/OMDb (con caché de 30 días en Room) y botón Reproducir/Reanudar.
+- Las series Xtream usan la ficha de la serie y envían a Trakt temporada y episodio.
+- **Nube** lista tus descargas de Real-Debrid/TorBox y reproduce los archivos de vídeo directamente.
+- Ningún servicio es obligatorio: sin claves, la app funciona igual que antes.
+
+### Sobre "Track"
+No existe un servicio público llamado "Track" para seguimiento de contenido: el estándar es **Trakt** (trakt.tv), con API pública documentada, y es lo que se integró. Si querías otra cosa: el **historial y la reanudación local** ya funcionan sin cuenta; como alternativa a Trakt, **Simkl** también tiene API pública y se añadiría como otra implementación de `TrackingService`.
+
+### Limitaciones
+- Real-Debrid desactivó su consulta de disponibilidad instantánea (caché), así que no se puede saber antes de añadir si un magnet estará listo al momento.
+- Trakt exige que cada usuario cree su propia app gratuita (Client ID/Secret); no se incluye ninguna en el código.
+- Las claves de TMDb y OMDb son personales: no se incluye ninguna en el APK.
+
+## Botón de actualización
+
+- **Barra lateral › Actualizar**, **Más › Buscar actualización** o **Ajustes › Actualizaciones**. Al abrir la app también se comprueba en silencio y solo avisa si hay versión nueva.
+- Consulta la última *release* de `baskettv23/iptvdoom` en GitHub, descarga `IptvDoom.apk` con progreso y abre el instalador de Android. La primera vez pide permitir "instalar apps desconocidas" para IptvDoom.
+- Cada push a `main` crea la release `v1.0.N` (N = número de compilación = `versionCode`), que es lo que detecta el botón.
+
 ## Estructura
 
 ```
@@ -70,7 +101,7 @@ IptvDoom/
 2. Cada push a `main` ejecuta **Compilar APK**. Al terminar, en la pestaña *Actions* → la ejecución → *Artifacts* → descarga `IptvDoom-apk`.
 3. Dentro vienen dos APK:
    - `app-debug.apk` (paquete `com.iptvdoom.app.debug`, se puede instalar junto al release).
-   - `app-release.apk` firmado. Sin secretos configurados se firma con una **clave temporal** que cambia en cada compilación: sirve para probar, pero no podrás instalar una versión nueva encima sin desinstalar. Para actualizaciones, configura tu clave (ver *Firmar*).
+   - `IptvDoom.apk` (release) firmado con la clave estable del repo (`keystore/`), así las nuevas versiones se instalan encima. También se publica como *release* para el botón de actualización.
 
 ### Opción B — Android Studio
 
@@ -87,6 +118,8 @@ IptvDoom/
 ```
 
 ## Firmar el release
+
+Por defecto, Actions firma con `keystore/iptvdoom-release.jks` (incluida en el repo para que todas las compilaciones tengan la misma firma y el actualizador funcione). Como la clave es visible en el repo, cualquiera con acceso podría firmar una APK "compatible". Si el repo es público o vas a distribuir la app, crea tu propia clave y configúrala como secretos (abajo). Al cambiar de clave hay que desinstalar una vez.
 
 1. Crea tu clave **una sola vez** y guárdala bien (si la pierdes no podrás publicar actualizaciones):
    ```bash

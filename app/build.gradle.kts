@@ -19,7 +19,16 @@ val keystoreProps = Properties().apply {
 fun signingValue(key: String, env: String): String? =
     keystoreProps.getProperty(key) ?: System.getenv(env)
 
-val releaseStoreFile = signingValue("storeFile", "IPTVDOOM_KEYSTORE_FILE")
+// Clave incluida en el repo (keystore/iptvdoom-release.jks) como respaldo: así
+// todas las compilaciones de Actions salen con la MISMA firma y el botón de
+// actualización puede instalar encima. Para más seguridad, usa tu propia clave
+// con keystore.properties o secretos de GitHub (tienen prioridad).
+val fallbackStore = "keystore/iptvdoom-release.jks"
+val releaseStoreFile = signingValue("storeFile", "IPTVDOOM_KEYSTORE_FILE") ?: fallbackStore
+val usingFallback = releaseStoreFile == fallbackStore
+
+// Número de compilación: en Actions es el número de ejecución; en local, 1.
+val buildNumber = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
 
 android {
     namespace = "com.iptvdoom.app"
@@ -29,8 +38,10 @@ android {
         applicationId = "com.iptvdoom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber"
+        // Repositorio donde el actualizador busca nuevas versiones
+        buildConfigField("String", "UPDATE_REPO", "\"baskettv23/iptvdoom\"")
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -38,15 +49,17 @@ android {
         if (releaseStoreFile != null && rootProject.file(releaseStoreFile).exists()) {
             create("release") {
                 storeFile = rootProject.file(releaseStoreFile)
-                storePassword = signingValue("storePassword", "IPTVDOOM_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "IPTVDOOM_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "IPTVDOOM_KEY_PASSWORD")
+                storePassword = if (usingFallback) "iptvdoom2026" else signingValue("storePassword", "IPTVDOOM_KEYSTORE_PASSWORD")
+                keyAlias = if (usingFallback) "iptvdoom" else signingValue("keyAlias", "IPTVDOOM_KEY_ALIAS")
+                keyPassword = if (usingFallback) "iptvdoom2026" else signingValue("keyPassword", "IPTVDOOM_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
         debug {
+            // Misma firma estable que el release: la debug también se actualiza encima
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }

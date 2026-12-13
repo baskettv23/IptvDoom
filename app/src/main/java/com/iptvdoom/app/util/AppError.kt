@@ -8,7 +8,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 /** Error con mensaje claro para el usuario. */
-class AppException(val userMessage: String, cause: Throwable? = null) : Exception(userMessage, cause)
+open class AppException(val userMessage: String, cause: Throwable? = null) : Exception(userMessage, cause)
 
 class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code en $url")
 

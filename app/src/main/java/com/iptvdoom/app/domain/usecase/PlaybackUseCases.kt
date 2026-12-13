@@ -1,6 +1,8 @@
 package com.iptvdoom.app.domain.usecase
 
 import com.iptvdoom.app.data.repository.PlaylistRepository
+import com.iptvdoom.app.domain.integrations.MediaMetadata
+import com.iptvdoom.app.domain.integrations.TrackedItem
 import com.iptvdoom.app.domain.model.Channel
 import com.iptvdoom.app.domain.model.ContentType
 import com.iptvdoom.app.domain.model.Episode
@@ -25,11 +27,19 @@ class BuildPlaybackRequestUseCase @Inject constructor(
         playlistId = c.playlistId, group = c.group,
     )
 
-    fun forEpisode(series: Channel, ep: Episode) = PlaybackRequest(
+    /** Película con ids de TMDb/IMDb para el seguimiento (si hay ficha). */
+    fun forMovie(c: Channel, meta: MediaMetadata?) = forChannel(c).copy(
+        tracking = meta?.takeIf { it.tmdbId != null || it.imdbId != null }
+            ?.let { TrackedItem.Movie(it.tmdbId, it.imdbId, it.title) },
+    )
+
+    fun forEpisode(series: Channel, ep: Episode, showMeta: MediaMetadata? = null) = PlaybackRequest(
         key = "${series.key}:E:${ep.id}", title = "${series.name} · T${ep.season}E${ep.number}",
         url = ep.streamUrl, logo = ep.image ?: series.logo, isLive = false,
         userAgent = null, referrer = null, playlistId = series.playlistId, group = null,
         subtitle = ep.title,
+        tracking = showMeta?.takeIf { it.tmdbId != null || it.imdbId != null }
+            ?.let { TrackedItem.Episode(it.tmdbId, it.imdbId, ep.season, ep.number, it.title) },
     )
 
     fun supportsCatchup(c: Channel) = c.catchupDays > 0 &&

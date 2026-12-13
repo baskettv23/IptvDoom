@@ -13,6 +13,8 @@
     <!-- Recordatorios de la EPG (Android 13+ pide permiso en tiempo de ejecución) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Actualizador integrado: abrir el instalador del sistema -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android TV: no exigir pantalla táctil ni Leanback para que instale en ambos -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -92,6 +94,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Comparte el APK descargado con el instalador -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- WorkManager se inicializa a mano para usar HiltWorkerFactory -->
         <provider

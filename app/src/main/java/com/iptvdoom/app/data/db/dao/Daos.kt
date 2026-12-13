@@ -12,6 +12,7 @@ import com.iptvdoom.app.data.db.entity.FavoriteEntity
 import com.iptvdoom.app.data.db.entity.GroupCountRow
 import com.iptvdoom.app.data.db.entity.HistoryEntity
 import com.iptvdoom.app.data.db.entity.LockedGroupEntity
+import com.iptvdoom.app.data.db.entity.MetadataCacheEntity
 import com.iptvdoom.app.data.db.entity.PlaylistEntity
 import com.iptvdoom.app.data.db.entity.RecordingEntity
 import com.iptvdoom.app.data.db.entity.ReminderEntity
@@ -229,4 +230,16 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET status = 'FAILED', error = 'Interrumpida' WHERE status = 'RECORDING'")
     suspend fun markInterrupted()
+}
+
+@Dao
+interface MetadataDao {
+    @Query("SELECT * FROM metadata_cache WHERE `key` = :key")
+    suspend fun get(key: String): MetadataCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entity: MetadataCacheEntity)
+
+    @Query("DELETE FROM metadata_cache")
+    suspend fun clear()
 }
