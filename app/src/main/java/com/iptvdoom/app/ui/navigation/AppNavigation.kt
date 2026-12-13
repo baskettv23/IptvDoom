@@ -43,6 +43,25 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import com.iptvdoom.app.ui.components.TvBringIntoViewSpec
+import com.iptvdoom.app.ui.components.rememberIsTv
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,28 +99,63 @@ import com.iptvdoom.app.ui.screens.search.SearchScreen
 import com.iptvdoom.app.ui.screens.series.SeriesDetailScreen
 import com.iptvdoom.app.ui.screens.settings.SettingsScreen
 
+/** Elemento del menú lateral: icono y nombre con su color, pastilla al estar seleccionado. */
+@Composable
+private fun RailItem(label: String, icon: ImageVector, color: Color, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(
+                when {
+                    focused -> color.copy(alpha = 0.32f)
+                    selected -> color.copy(alpha = 0.16f)
+                    else -> Color.Transparent
+                }
+            )
+            .border(if (focused) 2.dp else 0.dp, if (focused) color else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
+        Text(
+            label, color = if (selected || focused) color else color.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp),
+        )
+    }
+}
+
 /** Destinos principales de la app. */
-enum class Dest(val route: String, val label: String, val icon: ImageVector) {
-    LIVE("live", "En vivo", Icons.Default.LiveTv),
-    MOVIES("movies", "Películas", Icons.Default.Movie),
-    SERIES("series", "Series", Icons.Default.Theaters),
-    GUIDE("guide", "Guía", Icons.Default.ViewTimeline),
-    FAVORITES("favorites", "Favoritos", Icons.Default.Favorite),
-    SEARCH("search", "Buscar", Icons.Default.Search),
-    RECORDINGS("recordings", "Grabaciones", Icons.Default.FiberManualRecord),
-    DISCOVER("discover", "Explorar", Icons.Default.Explore),
-    CLOUD("cloud", "Nube", Icons.Default.Cloud),
-    PLAYLISTS("playlists", "Listas", Icons.AutoMirrored.Filled.PlaylistPlay),
-    ADDONS("addons", "Addons", Icons.Default.Widgets),
-    PLUGINS("plugins", "Plugins Nuvio", Icons.Default.Hub),
-    SERVICES("services", "Servicios", Icons.Default.Extension),
-    SETTINGS("settings", "Ajustes", Icons.Default.Settings),
-    MORE("more", "Más", Icons.Default.Menu),
+enum class Dest(val route: String, val label: String, val icon: ImageVector, val color: Long = 0xFFB0BEC5) {
+    LIVE("live", "En vivo", Icons.Default.LiveTv, 0xFFFF5252),
+    MOVIES("movies", "Películas", Icons.Default.Movie, 0xFFFFB300),
+    SERIES("series", "Series", Icons.Default.Theaters, 0xFF7C4DFF),
+    GUIDE("guide", "Guía", Icons.Default.ViewTimeline, 0xFF00E5FF),
+    FAVORITES("favorites", "Favoritos", Icons.Default.Favorite, 0xFFFF4081),
+    SEARCH("search", "Buscar", Icons.Default.Search, 0xFF69F0AE),
+    RECORDINGS("recordings", "Grabaciones", Icons.Default.FiberManualRecord, 0xFFFF6E40),
+    DISCOVER("discover", "Explorar", Icons.Default.Explore, 0xFF40C4FF),
+    CLOUD("cloud", "Nube", Icons.Default.Cloud, 0xFF82B1FF),
+    PLAYLISTS("playlists", "Listas", Icons.AutoMirrored.Filled.PlaylistPlay, 0xFFFFD740),
+    ADDONS("addons", "Addons", Icons.Default.Widgets, 0xFFB2FF59),
+    PLUGINS("plugins", "Plugins Nuvio", Icons.Default.Hub, 0xFFEA80FC),
+    SERVICES("services", "Servicios", Icons.Default.Extension, 0xFF64FFDA),
+    SETTINGS("settings", "Ajustes", Icons.Default.Settings, 0xFFCFD8DC),
+    MORE("more", "Más", Icons.Default.Menu, 0xFFCFD8DC),
 }
 
 private val railDests = Dest.entries.filter { it != Dest.MORE }
 private val bottomDests = listOf(Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.GUIDE, Dest.MORE)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AppRoot(vm: MainViewModel) {
     val nav = rememberNavController()
@@ -134,116 +188,112 @@ fun AppRoot(vm: MainViewModel) {
         )
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 600.dp
-        val backStack by nav.currentBackStackEntryAsState()
-        val current = backStack?.destination?.route
+    // En la TV el desplazamiento con el D-pad es estable (sin brincos)
+    val isTv = rememberIsTv()
+    val defaultSpec = LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides if (isTv) TvBringIntoViewSpec else defaultSpec) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 600.dp
+            val backStack by nav.currentBackStackEntryAsState()
+            val current = backStack?.destination?.route
 
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                if (!wide) NavigationBar {
-                    bottomDests.forEach { d ->
-                        NavigationBarItem(
-                            selected = current == d.route,
-                            onClick = { nav.navigateTop(d.route) },
-                            icon = { Icon(d.icon, d.label) },
-                            label = { Text(d.label) },
-                        )
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    if (!wide) NavigationBar {
+                        bottomDests.forEach { d ->
+                            NavigationBarItem(
+                                selected = current == d.route,
+                                onClick = { nav.navigateTop(d.route) },
+                                icon = { Icon(d.icon, d.label) },
+                                label = { Text(d.label) },
+                            )
+                        }
                     }
-                }
-            },
-        ) { padding ->
-            Row(Modifier.fillMaxSize().padding(padding)) {
-                if (wide) {
-                    // Barra lateral desplazable: en TV caben todos los destinos
-                    NavigationRail(Modifier.fillMaxHeight()) {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                },
+            ) { padding ->
+                Row(Modifier.fillMaxSize().padding(padding)) {
+                    if (wide) {
+                        // Barra lateral compacta y con colores; desplazable con el D-pad
+                        Column(
+                            Modifier.fillMaxHeight().width(92.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
-                                "DOOM", style = MaterialTheme.typography.titleLarge,
+                                "DOOM", style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(12.dp)
+                                modifier = Modifier.padding(vertical = 8.dp),
                             )
                             railDests.forEach { d ->
-                                NavigationRailItem(
-                                    selected = current == d.route,
-                                    onClick = { nav.navigateTop(d.route) },
-                                    icon = { Icon(d.icon, d.label) },
-                                    label = { Text(d.label) },
-                                    modifier = Modifier.tvFocus(),
-                                )
+                                RailItem(d.label, d.icon, Color(d.color), current == d.route) { nav.navigateTop(d.route) }
                             }
-                            // Botón de actualización de la APK
-                            NavigationRailItem(
-                                selected = false,
-                                onClick = vm::checkUpdate,
-                                icon = { Icon(Icons.Default.SystemUpdate, "Actualizar") },
-                                label = { Text("Actualizar") },
-                                modifier = Modifier.tvFocus(),
-                            )
+                            RailItem("Actualizar", Icons.Default.SystemUpdate, Color(0xFF69F0AE), false, vm::checkUpdate)
                         }
                     }
-                }
-                Column(Modifier.fillMaxSize()) {
-                    OfflineBanner(!online)
-                    NavHost(
-                        navController = nav,
-                        startDestination = Dest.LIVE.route,
-                        enterTransition = { fadeIn() },
-                        exitTransition = { fadeOut() },
-                    ) {
-                        composable(Dest.LIVE.route) { BrowseScreen(ContentType.LIVE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
-                        composable(Dest.MOVIES.route) { BrowseScreen(ContentType.MOVIE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
-                        composable(Dest.SERIES.route) { BrowseScreen(ContentType.SERIES, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
-                        composable(Dest.GUIDE.route) { GuideScreen(vm) }
-                        composable(Dest.FAVORITES.route) { FavoritesScreen(vm) }
-                        composable(Dest.SEARCH.route) { SearchScreen(vm) }
-                        composable(Dest.RECORDINGS.route) { RecordingsScreen(vm) }
-                        composable(Dest.PLAYLISTS.route) { PlaylistsScreen(vm) }
-                        composable(Dest.SETTINGS.route) { SettingsScreen(vm) }
-                        composable(Dest.CLOUD.route) { DebridScreen(vm, onOpenServices = { nav.navigateTop(Dest.SERVICES.route) }) }
-                        composable(Dest.SERVICES.route) { IntegrationsScreen() }
-                        composable(Dest.ADDONS.route) { AddonsScreen(vm) }
-                        composable(Dest.PLUGINS.route) { NuvioPluginsScreen(vm) }
-                        composable(Dest.DISCOVER.route) {
-                            DiscoverScreen(
-                                onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
-                                onManageAddons = { nav.navigateTop(Dest.ADDONS.route) },
-                                onSeeAll = { ref ->
-                                    val e = { s: String -> android.net.Uri.encode(s) }
-                                    nav.navigate("catalog/${e(ref.sourceId)}/${e(ref.type)}/${e(ref.id)}")
-                                },
-                            )
-                        }
-                        composable(
-                            "catalog/{source}/{type}/{catalog}",
-                            arguments = listOf(
-                                navArgument("source") { type = NavType.StringType },
-                                navArgument("type") { type = NavType.StringType },
-                                navArgument("catalog") { type = NavType.StringType },
-                            ),
+                    Column(Modifier.fillMaxSize()) {
+                        OfflineBanner(!online)
+                        NavHost(
+                            navController = nav,
+                            startDestination = Dest.LIVE.route,
+                            enterTransition = { fadeIn() },
+                            exitTransition = { fadeOut() },
                         ) {
-                            CatalogGridScreen(
-                                onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
-                                onBack = { nav.popBackStack() },
-                            )
+                            composable(Dest.LIVE.route) { BrowseScreen(ContentType.LIVE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
+                            composable(Dest.MOVIES.route) { BrowseScreen(ContentType.MOVIE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
+                            composable(Dest.SERIES.route) { BrowseScreen(ContentType.SERIES, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
+                            composable(Dest.GUIDE.route) { GuideScreen(vm) }
+                            composable(Dest.FAVORITES.route) { FavoritesScreen(vm) }
+                            composable(Dest.SEARCH.route) { SearchScreen(vm) }
+                            composable(Dest.RECORDINGS.route) { RecordingsScreen(vm) }
+                            composable(Dest.PLAYLISTS.route) { PlaylistsScreen(vm) }
+                            composable(Dest.SETTINGS.route) { SettingsScreen(vm) }
+                            composable(Dest.CLOUD.route) { DebridScreen(vm, onOpenServices = { nav.navigateTop(Dest.SERVICES.route) }) }
+                            composable(Dest.SERVICES.route) { IntegrationsScreen() }
+                            composable(Dest.ADDONS.route) { AddonsScreen(vm) }
+                            composable(Dest.PLUGINS.route) { NuvioPluginsScreen(vm) }
+                            composable(Dest.DISCOVER.route) {
+                                DiscoverScreen(
+                                    onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
+                                    onManageAddons = { nav.navigateTop(Dest.ADDONS.route) },
+                                    onSeeAll = { ref ->
+                                        val e = { s: String -> android.net.Uri.encode(s) }
+                                        nav.navigate("catalog/${e(ref.sourceId)}/${e(ref.type)}/${e(ref.id)}")
+                                    },
+                                )
+                            }
+                            composable(
+                                "catalog/{source}/{type}/{catalog}",
+                                arguments = listOf(
+                                    navArgument("source") { type = NavType.StringType },
+                                    navArgument("type") { type = NavType.StringType },
+                                    navArgument("catalog") { type = NavType.StringType },
+                                ),
+                            ) {
+                                CatalogGridScreen(
+                                    onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
+                                    onBack = { nav.popBackStack() },
+                                )
+                            }
+                            composable(
+                                "addonDetail/{type}/{id}",
+                                arguments = listOf(
+                                    navArgument("type") { type = NavType.StringType },
+                                    navArgument("id") { type = NavType.StringType },
+                                ),
+                            ) { AddonDetailScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Dest.MORE.route) { MoreScreen(onOpen = { nav.navigate(it.route) }, onUpdate = vm::checkUpdate) }
+                            composable(
+                                "movieDetail/{key}",
+                                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+                            ) { MovieDetailScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(
+                                "seriesDetail/{key}",
+                                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+                            ) { SeriesDetailScreen(vm, onBack = { nav.popBackStack() }) }
                         }
-                        composable(
-                            "addonDetail/{type}/{id}",
-                            arguments = listOf(
-                                navArgument("type") { type = NavType.StringType },
-                                navArgument("id") { type = NavType.StringType },
-                            ),
-                        ) { AddonDetailScreen(vm, onBack = { nav.popBackStack() }) }
-                        composable(Dest.MORE.route) { MoreScreen(onOpen = { nav.navigate(it.route) }, onUpdate = vm::checkUpdate) }
-                        composable(
-                            "movieDetail/{key}",
-                            arguments = listOf(navArgument("key") { type = NavType.StringType }),
-                        ) { MovieDetailScreen(vm, onBack = { nav.popBackStack() }) }
-                        composable(
-                            "seriesDetail/{key}",
-                            arguments = listOf(navArgument("key") { type = NavType.StringType }),
-                        ) { SeriesDetailScreen(vm, onBack = { nav.popBackStack() }) }
                     }
                 }
             }

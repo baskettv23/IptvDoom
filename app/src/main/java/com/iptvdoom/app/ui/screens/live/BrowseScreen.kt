@@ -73,6 +73,24 @@ import com.iptvdoom.app.ui.components.PinDialog
 import com.iptvdoom.app.ui.components.formatTime
 import com.iptvdoom.app.ui.components.tvFocus
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.sp
+import com.iptvdoom.app.ui.components.rememberIsTv
 
 private fun ContentType.title() = when (this) {
     ContentType.LIVE -> "En vivo"
@@ -106,8 +124,10 @@ fun BrowseScreen(type: ContentType, main: MainViewModel, onAddPlaylist: () -> Un
         return
     }
 
+    val isTv = rememberIsTv()
     Column(Modifier.fillMaxSize()) {
         FilterBar(
+            isTv = isTv,
             title = type.title(),
             filters = filters,
             countries = countries,
@@ -125,13 +145,13 @@ fun BrowseScreen(type: ContentType, main: MainViewModel, onAddPlaylist: () -> Un
 
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
-                    GroupList(groups, filters.group, groupClick, groupLong, Modifier.width(260.dp).fillMaxHeight())
-                    Content(type, content, favs, vm, main, Modifier.weight(1f))
+                    GroupList(groups, filters.group, groupClick, groupLong, Modifier.width(if (isTv) 230.dp else 260.dp).fillMaxHeight())
+                    Content(type, content, favs, vm, main, filters, isTv, Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     GroupChips(groups, filters.group, groupClick, groupLong)
-                    Content(type, content, favs, vm, main, Modifier.weight(1f))
+                    Content(type, content, favs, vm, main, filters, isTv, Modifier.weight(1f))
                 }
             }
         }
@@ -176,6 +196,7 @@ fun BrowseScreen(type: ContentType, main: MainViewModel, onAddPlaylist: () -> Un
 
 @Composable
 private fun FilterBar(
+    isTv: Boolean,
     title: String,
     filters: BrowseFilters,
     countries: List<String>,
@@ -185,6 +206,37 @@ private fun FilterBar(
     onCountry: (String?) -> Unit,
     onLanguage: (String?) -> Unit,
 ) {
+    val chips: @Composable () -> Unit = {
+        QuickFilter.entries.forEach { q ->
+            FilterChip(
+                selected = filters.quick == q,
+                onClick = { onQuick(q) },
+                label = { Text(q.label) },
+                leadingIcon = {
+                    when (q) {
+                        QuickFilter.FAVORITES -> Icon(Icons.Default.Favorite, null, Modifier.size(16.dp))
+                        QuickFilter.RECENTS -> Icon(Icons.Default.History, null, Modifier.size(16.dp))
+                        else -> Unit
+                    }
+                },
+                modifier = Modifier.padding(end = 8.dp).tvFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+        if (countries.isNotEmpty()) DropdownChip(Icons.Default.Public, "País", filters.country, countries, onCountry)
+        if (languages.isNotEmpty()) DropdownChip(Icons.Default.Language, "Idioma", filters.language, languages, onLanguage)
+    }
+    if (isTv) {
+        // TV: todo en una fila para dejar más espacio a las películas
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 14.dp))
+            TvSearchField(filters.query, onQuery, Modifier.width(300.dp).padding(end = 12.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { chips() }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(end = 16.dp))
@@ -198,31 +250,59 @@ private fun FilterBar(
                 shape = RoundedCornerShape(24.dp),
             )
         }
-        LazyRow(
-            Modifier.padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { chips() }
+    }
+}
+
+/**
+ * Buscador para TV: al pasar con el D-pad solo se resalta (no abre el teclado
+ * ni mueve la pantalla). Se escribe al pulsar OK; al terminar vuelve a la lista.
+ */
+@Composable
+private fun TvSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier) {
+    var editing by remember { mutableStateOf(false) }
+    val requester = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val shape = RoundedCornerShape(24.dp)
+    if (editing) {
+        var hadFocus by remember { mutableStateOf(false) }
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            placeholder = { Text("Escribe el título…") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                keyboard?.hide(); editing = false; focus.moveFocus(FocusDirection.Down)
+            }),
+            shape = shape,
+            modifier = modifier.focusRequester(requester).onFocusChanged {
+                if (it.isFocused) hadFocus = true else if (hadFocus) editing = false
+            },
+        )
+        LaunchedEffect(Unit) { requester.requestFocus(); keyboard?.show() }
+    } else {
+        Row(
+            modifier
+                .tvFocus(shape, 1.03f)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { editing = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(QuickFilter.entries) { q ->
-                FilterChip(
-                    selected = filters.quick == q,
-                    onClick = { onQuick(q) },
-                    label = { Text(q.label) },
-                    leadingIcon = {
-                        when (q) {
-                            QuickFilter.FAVORITES -> Icon(Icons.Default.Favorite, null, Modifier.size(16.dp))
-                            QuickFilter.RECENTS -> Icon(Icons.Default.History, null, Modifier.size(16.dp))
-                            else -> Unit
-                        }
-                    },
-                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                )
-            }
-            if (countries.isNotEmpty()) item {
-                DropdownChip(Icons.Default.Public, "País", filters.country, countries, onCountry)
-            }
-            if (languages.isNotEmpty()) item {
-                DropdownChip(Icons.Default.Language, "Idioma", filters.language, languages, onLanguage)
-            }
+            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(
+                query.ifBlank { "Buscar…" }, Modifier.padding(start = 10.dp).weight(1f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (query.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+            if (query.isNotBlank()) Text(
+                "✕", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onQuery("") }.padding(start = 8.dp),
+            )
         }
     }
 }
@@ -239,7 +319,7 @@ private fun DropdownChip(
             onClick = { open = true },
             label = { Text(selected ?: label) },
             leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) },
-            modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+            modifier = Modifier.padding(end = 8.dp).tvFocus(RoundedCornerShape(8.dp)),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Todos") }, onClick = { onSelect(null); open = false })
@@ -311,22 +391,27 @@ private fun GroupChips(groups: List<Group>?, selected: String?, onClick: (Group?
 @Composable
 private fun Content(
     type: ContentType, list: List<Channel>?, favs: Set<String>,
-    vm: BrowseViewModel, main: MainViewModel, modifier: Modifier,
+    vm: BrowseViewModel, main: MainViewModel, filters: BrowseFilters, isTv: Boolean, modifier: Modifier,
 ) {
+    // Al cambiar de categoría o búsqueda la lista empieza arriba (no salta a mitad)
+    val resetKey = Triple(filters.group, filters.quick, filters.query)
+    val gridState = remember(resetKey) { LazyGridState() }
+    val listState = remember(resetKey) { LazyListState() }
     Box(modifier) {
         when {
             list == null -> LoadingBox()
             list.isEmpty() -> EmptyState("Sin resultados", "Prueba con otra categoría o cambia los filtros.")
-            type == ContentType.LIVE -> LazyColumn(contentPadding = PaddingValues(8.dp)) {
+            type == ContentType.LIVE -> LazyColumn(state = listState, contentPadding = PaddingValues(8.dp)) {
                 items(list, key = { it.key }) { c ->
                     ChannelRow(c, c.key in favs, vm, onOpen = { main.open(c) }, onFav = { vm.toggleFavorite(c) })
                 }
             }
             else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(140.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                state = gridState,
+                columns = GridCells.Adaptive(if (isTv) 124.dp else 140.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(list, key = { it.key }) { c ->
                     PosterCard(c, c.key in favs, onOpen = { main.open(c) }, onFav = { vm.toggleFavorite(c) })
@@ -421,10 +506,27 @@ private fun PosterCard(c: Channel, favorite: Boolean, onOpen: () -> Unit, onFav:
                 )
             }
         }
-        Text(
-            c.name, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        // Título siempre en el mismo alto (2 líneas) para que las filas queden parejas
+        val (title, year) = remember(c.name) { splitYear(c.name) }
+        Column(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                lineHeight = 17.sp,
+            )
+            if (year != null) Text(
+                year, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
         Spacer(Modifier.size(2.dp))
     }
+}
+
+private val YEAR_RE = Regex("""\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$""")
+
+/** "Dragones (2011)" → ("Dragones", "2011"). */
+internal fun splitYear(name: String): Pair<String, String?> {
+    val m = YEAR_RE.find(name) ?: return name.trim() to null
+    return name.substring(0, m.range.first).trim().ifBlank { name } to m.groupValues[1]
 }
