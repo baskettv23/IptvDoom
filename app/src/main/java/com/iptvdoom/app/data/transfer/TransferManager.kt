@@ -3,6 +3,7 @@ package com.iptvdoom.app.data.transfer
 import android.content.Context
 import android.net.ConnectivityManager
 import com.iptvdoom.app.data.integrations.IntegrationsRepository
+import com.iptvdoom.app.data.integrations.nuvio.NuvioRepository
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
 import com.iptvdoom.app.data.repository.PlaylistRepository
 import com.iptvdoom.app.domain.integrations.ServiceId
@@ -41,6 +42,7 @@ class TransferManager @Inject constructor(
     private val playlists: PlaylistRepository,
     private val addons: AddonRepository,
     private val integrations: IntegrationsRepository,
+    private val nuvio: NuvioRepository,
 ) {
     private val _state = MutableStateFlow(TransferState())
     val state: StateFlow<TransferState> = _state.asStateFlow()
@@ -106,6 +108,9 @@ class TransferManager @Inject constructor(
             out += runCatching { "✔ Addon instalado: ${addons.install(url).name}" }
                 .getOrElse { "✘ Addon: ${it.toUserMessage()}" }
         }
+        lines("nuvio").forEach { url ->
+            out += runCatching { "✔ Nuvio: ${nuvio.addRepo(url)}" }.getOrElse { "✘ Nuvio: ${it.toUserMessage()}" }
+        }
         listOf("tmdb" to ServiceId.TMDB, "omdb" to ServiceId.OMDB, "rd" to ServiceId.REAL_DEBRID, "torbox" to ServiceId.TORBOX)
             .forEach { (field, id) ->
                 val key = p[field].orEmpty().trim()
@@ -165,6 +170,8 @@ ${results?.joinToString("") { "<div class='ok'>${esc(it)}</div>" } ?: ""}
 <input name="xpass" placeholder="Contraseña" type="password" autocomplete="off">
 <h2>Addons (Stremio)</h2>
 <textarea name="addons" placeholder="URL del manifiesto, una por línea (p. ej. la de Comet configurado)"></textarea>
+<h2>Repositorios de plugins Nuvio</h2>
+<textarea name="nuvio" placeholder="URL del manifest.json del repositorio, una por línea"></textarea>
 <h2>Claves de servicios</h2>
 <input name="tmdb" placeholder="TMDb API key o token" autocomplete="off">
 <input name="omdb" placeholder="OMDb API key" autocomplete="off">

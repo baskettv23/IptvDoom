@@ -13,3 +13,8 @@
 # NanoHTTPD (servidor local del QR)
 -keep class fi.iki.elonen.** { *; }
 -dontwarn fi.iki.elonen.**
+
+# Puente JS de los plugins de Nuvio
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

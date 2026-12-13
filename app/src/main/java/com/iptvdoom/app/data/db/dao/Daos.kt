@@ -14,6 +14,8 @@ import com.iptvdoom.app.data.db.entity.HistoryEntity
 import com.iptvdoom.app.data.db.entity.LockedGroupEntity
 import com.iptvdoom.app.data.db.entity.MetadataCacheEntity
 import com.iptvdoom.app.data.db.entity.AddonEntity
+import com.iptvdoom.app.data.db.entity.NuvioPluginEntity
+import com.iptvdoom.app.data.db.entity.NuvioRepoEntity
 import com.iptvdoom.app.data.db.entity.PlaylistEntity
 import com.iptvdoom.app.data.db.entity.RecordingEntity
 import com.iptvdoom.app.data.db.entity.ReminderEntity
@@ -261,4 +263,37 @@ interface AddonDao {
 
     @Query("SELECT COALESCE(MAX(position), -1) FROM addons")
     suspend fun maxPosition(): Int
+}
+
+@Dao
+interface NuvioDao {
+    @Query("SELECT * FROM nuvio_repos ORDER BY addedAt")
+    fun observeRepos(): Flow<List<NuvioRepoEntity>>
+
+    @Query("SELECT * FROM nuvio_repos ORDER BY addedAt")
+    suspend fun repos(): List<NuvioRepoEntity>
+
+    @Query("SELECT * FROM nuvio_plugins ORDER BY repoUrl, name")
+    fun observePlugins(): Flow<List<NuvioPluginEntity>>
+
+    @Query("SELECT * FROM nuvio_plugins WHERE enabled = 1 ORDER BY repoUrl, name")
+    suspend fun enabledPlugins(): List<NuvioPluginEntity>
+
+    @Query("SELECT * FROM nuvio_plugins WHERE repoUrl = :repo")
+    suspend fun pluginsOf(repo: String): List<NuvioPluginEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRepo(repo: NuvioRepoEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlugin(plugin: NuvioPluginEntity)
+
+    @Query("DELETE FROM nuvio_plugins WHERE `key` = :key")
+    suspend fun deletePlugin(key: String)
+
+    @Query("DELETE FROM nuvio_plugins WHERE repoUrl = :repo")
+    suspend fun deletePluginsOf(repo: String)
+
+    @Query("DELETE FROM nuvio_repos WHERE url = :url")
+    suspend fun deleteRepo(url: String)
 }

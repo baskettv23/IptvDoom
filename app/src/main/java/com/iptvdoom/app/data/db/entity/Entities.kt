@@ -186,3 +186,29 @@ data class AddonEntity(
     val position: Int,
     val installedAt: Long,
 )
+
+/** Repositorio de plugins de Nuvio (URL de su manifest.json). */
+@Entity(tableName = "nuvio_repos")
+data class NuvioRepoEntity(
+    @PrimaryKey val url: String,
+    val name: String,
+    val addedAt: Long,
+)
+
+/** Plugin de Nuvio; el código JS se guarda en un archivo (codePath). */
+@Entity(tableName = "nuvio_plugins", indices = [Index("repoUrl")])
+data class NuvioPluginEntity(
+    /** repoUrl + "#" + id */
+    @PrimaryKey val key: String,
+    val repoUrl: String,
+    val pluginId: String,
+    val name: String,
+    val version: String,
+    val description: String?,
+    val logo: String?,
+    /** "movie,tv" */
+    val types: String,
+    val codePath: String,
+    val enabled: Boolean,
+    val updatedAt: Long,
+)

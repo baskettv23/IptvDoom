@@ -70,7 +70,7 @@ class ContentHub @Inject constructor(
             }
         }.awaitAll()
         StreamResults(results.flatMap { it.first }, results.mapNotNull { it.second }) .let { res ->
-            if (sources.isEmpty()) res.copy(errors = listOf("Ningún addon activo ofrece streams para este contenido. TMDb solo aporta catálogos y fichas: instala un addon de streams en Addons."))
+            if (sources.isEmpty()) res.copy(errors = listOf("Ningún addon ni plugin activo ofrece streams para este contenido. TMDb solo aporta catálogos y fichas: instala un addon (Addons) o un plugin de Nuvio (Plugins Nuvio)."))
             else res
         }
     }

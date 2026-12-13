@@ -16,6 +16,7 @@ enum class ServiceId(val label: String) {
     OMDB("OMDb"),
     TRAKT("Trakt"),
     STREMIO_ADDON("Addon Stremio"),
+    NUVIO_PLUGIN("Plugin Nuvio"),
 }
 
 /** Tipo de fallo, común a todos los servicios. */

@@ -30,7 +30,7 @@ class IntegrationsRepository @Inject constructor(
         ServiceId.TMDB -> SecretKeys.TMDB_KEY
         ServiceId.OMDB -> SecretKeys.OMDB_KEY
         ServiceId.TRAKT -> SecretKeys.TRAKT_CLIENT_ID
-        ServiceId.STREMIO_ADDON -> "" // los addons no usan clave: se gestionan en la pantalla Addons
+        ServiceId.STREMIO_ADDON, ServiceId.NUVIO_PLUGIN -> "" // sin clave: se gestionan en sus pantallas
     }
 
     /** Servicios con algo guardado (se recalcula cuando cambia el almacén). */

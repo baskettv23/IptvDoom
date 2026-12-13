@@ -17,6 +17,9 @@ import com.iptvdoom.app.data.db.entity.FavoriteEntity
 import com.iptvdoom.app.data.db.entity.HistoryEntity
 import com.iptvdoom.app.data.db.entity.MetadataCacheEntity
 import com.iptvdoom.app.data.db.entity.AddonEntity
+import com.iptvdoom.app.data.db.entity.NuvioPluginEntity
+import com.iptvdoom.app.data.db.entity.NuvioRepoEntity
+import com.iptvdoom.app.data.db.dao.NuvioDao
 import com.iptvdoom.app.data.db.dao.AddonDao
 import com.iptvdoom.app.data.db.dao.MetadataDao
 import androidx.room.migration.Migration
@@ -31,9 +34,9 @@ import com.iptvdoom.app.data.db.entity.ReminderEntity
         PlaylistEntity::class, ChannelEntity::class, FavoriteEntity::class,
         HistoryEntity::class, EpgProgramEntity::class, EpgChannelEntity::class,
         ReminderEntity::class, LockedGroupEntity::class, RecordingEntity::class,
-        MetadataCacheEntity::class, AddonEntity::class,
+        MetadataCacheEntity::class, AddonEntity::class, NuvioRepoEntity::class, NuvioPluginEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,6 +50,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun recordingDao(): RecordingDao
     abstract fun metadataDao(): MetadataDao
     abstract fun addonDao(): AddonDao
+    abstract fun nuvioDao(): NuvioDao
 
     companion object {
         /** v1 → v2: añade la caché de metadatos sin borrar listas ni favoritos. */
@@ -59,6 +63,23 @@ abstract class AppDatabase : RoomDatabase() {
                         "`runtimeMinutes` INTEGER, `imdbId` TEXT, `tmdbId` INTEGER, `source` TEXT NOT NULL, " +
                         "`fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))"
                 )
+            }
+        }
+
+        /** v3 → v4: repositorios y plugins de Nuvio. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `nuvio_repos` (`url` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, PRIMARY KEY(`url`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `nuvio_plugins` (`key` TEXT NOT NULL, `repoUrl` TEXT NOT NULL, " +
+                        "`pluginId` TEXT NOT NULL, `name` TEXT NOT NULL, `version` TEXT NOT NULL, `description` TEXT, " +
+                        "`logo` TEXT, `types` TEXT NOT NULL, `codePath` TEXT NOT NULL, `enabled` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_nuvio_plugins_repoUrl` ON `nuvio_plugins` (`repoUrl`)")
             }
         }
 

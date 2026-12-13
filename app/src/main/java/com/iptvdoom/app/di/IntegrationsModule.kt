@@ -5,6 +5,7 @@ import com.iptvdoom.app.data.integrations.realdebrid.RealDebridService
 import com.iptvdoom.app.data.integrations.tmdb.TmdbProvider
 import com.iptvdoom.app.data.integrations.tmdb.TmdbCatalogProvider
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
+import com.iptvdoom.app.data.integrations.nuvio.NuvioRepository
 import com.iptvdoom.app.domain.integrations.ContentSourceProvider
 import com.iptvdoom.app.data.integrations.torbox.TorBoxService
 import com.iptvdoom.app.data.integrations.trakt.TraktService
@@ -48,4 +49,7 @@ abstract class IntegrationsModule {
 
     @Binds @IntoSet
     abstract fun stremioAddons(impl: AddonRepository): ContentSourceProvider
+
+    @Binds @IntoSet
+    abstract fun nuvioPlugins(impl: NuvioRepository): ContentSourceProvider
 }
