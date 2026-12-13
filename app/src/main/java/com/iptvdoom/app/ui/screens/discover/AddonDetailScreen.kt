@@ -51,7 +51,8 @@ import coil.compose.AsyncImage
 import com.iptvdoom.app.data.integrations.ResolvedStream
 import com.iptvdoom.app.data.integrations.StreamResolver
 import com.iptvdoom.app.data.integrations.ContentHub
-import com.iptvdoom.app.data.integrations.StreamResults
+import com.iptvdoom.app.data.integrations.RankedStream
+import com.iptvdoom.app.data.integrations.StreamRanker
 import com.iptvdoom.app.domain.integrations.MetaDetail
 import com.iptvdoom.app.domain.integrations.MetaVideo
 import com.iptvdoom.app.domain.integrations.StreamOption
@@ -70,11 +71,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Streams ya ordenados para la interfaz. */
+data class StreamsUi(val streams: List<RankedStream>, val hiddenOversized: Int, val errors: List<String>)
+
 @HiltViewModel
 class AddonDetailViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val repo: ContentHub,
     private val resolver: StreamResolver,
+    private val ranker: StreamRanker,
 ) : ViewModel() {
     val type: String = savedState["type"] ?: "movie"
     val id: String = savedState["id"] ?: ""
@@ -93,8 +98,8 @@ class AddonDetailViewModel @Inject constructor(
     private val _selectedVideo = MutableStateFlow<MetaVideo?>(null)
     val selectedVideo: StateFlow<MetaVideo?> = _selectedVideo.asStateFlow()
 
-    private val _streams = MutableStateFlow<StreamResults?>(null)
-    val streams: StateFlow<StreamResults?> = _streams.asStateFlow()
+    private val _streams = MutableStateFlow<StreamsUi?>(null)
+    val streams: StateFlow<StreamsUi?> = _streams.asStateFlow()
 
     /** Texto de progreso al resolver un torrent con debrid. */
     private val _resolving = MutableStateFlow<String?>(null)
@@ -124,7 +129,12 @@ class AddonDetailViewModel @Inject constructor(
     fun loadStreams(video: MetaVideo?) {
         _selectedVideo.value = video
         _streams.value = null
-        viewModelScope.launch { _streams.value = repo.streams(type, video?.id ?: streamId()) }
+        viewModelScope.launch {
+            val raw = repo.streams(type, video?.id ?: streamId())
+            // Idioma preferido primero y fuera los 4K que pasan del tamaño máximo
+            val ranked = ranker.rank(raw.streams)
+            _streams.value = StreamsUi(ranked.streams, ranked.hiddenOversized, raw.errors)
+        }
     }
 
     /** Id para pedir streams: el IMDb de la ficha si lo hay (TMDb da "tmdb:N"). */
@@ -266,7 +276,7 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun StreamsBlock(results: StreamResults?, vm: AddonDetailViewModel, main: MainViewModel, context: android.content.Context) {
+private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: MainViewModel, context: android.content.Context) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Streams", style = MaterialTheme.typography.titleLarge)
         when {
@@ -275,8 +285,13 @@ private fun StreamsBlock(results: StreamResults?, vm: AddonDetailViewModel, main
             }
             else -> {
                 results.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                if (results.hiddenOversized > 0) Text(
+                    "${results.hiddenOversized} enlaces 4K ocultos por superar el tamaño máximo (Ajustes › Streams).",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                )
                 if (results.streams.isEmpty()) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                results.streams.forEach { s ->
+                results.streams.forEach { ranked ->
+                    val s = ranked.option
                     val shape = RoundedCornerShape(10.dp)
                     Row(
                         Modifier.fillMaxWidth().tvFocus(shape, 1.01f).clip(shape)
@@ -298,6 +313,11 @@ private fun StreamsBlock(results: StreamResults?, vm: AddonDetailViewModel, main
                             null, tint = MaterialTheme.colorScheme.primary,
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (ranked.preferred) Badge("★ ${ranked.info.language?.label ?: ""}", MaterialTheme.colorScheme.primary)
+                                ranked.info.resolution?.let { Badge(it, MaterialTheme.colorScheme.secondary) }
+                                ranked.info.sizeGb?.let { Badge("%.1f GB".format(it), MaterialTheme.colorScheme.surfaceVariant) }
+                            }
                             Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                             s.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             Text(
@@ -314,4 +334,13 @@ private fun StreamsBlock(results: StreamResults?, vm: AddonDetailViewModel, main
             }
         }
     }
+}
+
+@Composable
+private fun Badge(text: String, color: Color) {
+    Text(
+        text, color = if (color == MaterialTheme.colorScheme.surfaceVariant) MaterialTheme.colorScheme.onSurface else Color.Black,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }

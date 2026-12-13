@@ -45,10 +45,13 @@ import com.iptvdoom.app.data.settings.AppTheme
 import com.iptvdoom.app.data.settings.DecoderMode
 import com.iptvdoom.app.data.settings.QualityCap
 import com.iptvdoom.app.data.settings.SettingsRepository
+import com.iptvdoom.app.data.settings.StreamLanguage
 import com.iptvdoom.app.data.settings.XtreamFormat
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.PinDialog
+import com.iptvdoom.app.ui.components.QrTransferDialog
+import com.iptvdoom.app.data.transfer.TransferManager
 import com.iptvdoom.app.ui.components.tvFocus
 import com.iptvdoom.app.util.toUserMessage
 import com.iptvdoom.app.work.RefreshWorker
@@ -75,6 +78,7 @@ class SettingsViewModel @Inject constructor(
     val repo: SettingsRepository,
     private val parental: ParentalRepository,
     private val channels: ChannelRepository,
+    val transfer: TransferManager,
 ) : ViewModel() {
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -128,6 +132,7 @@ fun SettingsScreen(main: MainViewModel) {
     var pinSetup by remember { mutableStateOf(false) }
     var pinRemove by remember { mutableStateOf(false) }
     var legal by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
 
     @Suppress("UNCHECKED_CAST")
     fun <T> ask(title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
@@ -138,6 +143,11 @@ fun SettingsScreen(main: MainViewModel) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item { Text("Ajustes", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp)) }
+
+        item { Section("Pasar desde el móvil") }
+        item {
+            Pref("Pasar listas con QR", "Escanea con el móvil y envía listas M3U, Xtream, addons y claves a esta TV") { showQr = true }
+        }
 
         item { Section("Apariencia") }
         item {
@@ -198,6 +208,21 @@ fun SettingsScreen(main: MainViewModel) {
         item { Pref("Idioma de audio preferido", s.preferredAudioLang.ifBlank { "Automático" }) { textEdit = Triple("Código de idioma (es, en, pt…)", s.preferredAudioLang) { v -> vm.update { setAudioLang(v.trim()) } } } }
         item { Pref("Idioma de subtítulos preferido", s.preferredSubtitleLang.ifBlank { "Ninguno" }) { textEdit = Triple("Código de idioma (es, en, pt…)", s.preferredSubtitleLang) { v -> vm.update { setSubtitleLang(v.trim()) } } } }
         item { Pref("User-Agent", s.userAgent) { textEdit = Triple("User-Agent", s.userAgent) { v -> vm.update { setUserAgent(v.ifBlank { AppSettings.DEFAULT_USER_AGENT }) } } } }
+
+        item { Section("Streams de addons") }
+        item {
+            Pref("Idioma prioritario", s.streamLanguage.label + " (aparece primero)") {
+                ask("Idioma prioritario", StreamLanguage.entries.map { it to it.label }, s.streamLanguage) { vm.update { setStreamLanguage(it) } }
+            }
+        }
+        item {
+            Pref("Tamaño máximo en 4K", if (s.max4kSizeGb == 0) "Sin límite" else "${s.max4kSizeGb} GB") {
+                ask("Tamaño máximo 4K", listOf(0, 10, 15, 20, 25, 30, 40, 60).map { it to if (it == 0) "Sin límite" else "$it GB" }, s.max4kSizeGb) {
+                    vm.update { setMax4kSize(it) }
+                }
+            }
+        }
+        item { Toggle("Ocultar los 4K que se pasen", "Si se desactiva, solo se mandan al final de la lista", s.hideOversized) { v -> vm.update { setHideOversized(v) } } }
 
         item { Section("Inicio y guía") }
         item { Toggle("Abrir el último canal al iniciar", null, s.openLastChannel) { v -> vm.update { setOpenLast(v) } } }
@@ -308,6 +333,8 @@ fun SettingsScreen(main: MainViewModel) {
             onSuccess = { vm.removePin(); pinRemove = false; main.message("Control parental desactivado") },
         )
     }
+
+    if (showQr) QrTransferDialog(vm.transfer) { showQr = false }
 
     if (legal) {
         AlertDialog(

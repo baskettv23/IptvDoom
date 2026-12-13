@@ -9,3 +9,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# NanoHTTPD (servidor local del QR)
+-keep class fi.iki.elonen.** { *; }
+-dontwarn fi.iki.elonen.**

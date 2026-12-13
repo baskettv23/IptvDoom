@@ -143,5 +143,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
 
+    // QR y servidor local para pasar listas del móvil a la TV
+    implementation(libs.zxing.core)
+    implementation(libs.nanohttpd)
+
     testImplementation(libs.junit)
 }

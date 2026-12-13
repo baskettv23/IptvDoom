@@ -40,6 +40,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iptvdoom.app.data.db.entity.AddonEntity
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
+import com.iptvdoom.app.data.integrations.stremio.TorrentioPreset
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.ChannelLogo
 import com.iptvdoom.app.ui.components.tvFocus
@@ -54,7 +55,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class AddonsViewModel @Inject constructor(val repo: AddonRepository) : ViewModel() {
+class AddonsViewModel @Inject constructor(
+    val repo: AddonRepository,
+    private val torrentio: TorrentioPreset,
+) : ViewModel() {
     val installed = repo.installed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -66,6 +70,28 @@ class AddonsViewModel @Inject constructor(val repo: AddonRepository) : ViewModel
             runCatching { repo.install(url) }
                 .onSuccess { onResult("Instalado: ${it.name} ${it.version}") }
                 .onFailure { onResult(it.toUserMessage()) }
+            _busy.value = false
+        }
+    }
+
+    /** Instala (o reinstala) Torrentio con idioma, tamaño y clave debrid de la app. */
+    fun installTorrentio(onResult: (String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            runCatching {
+                val preset = torrentio.build()
+                // Quitar configuraciones anteriores de Torrentio para no duplicar
+                installed.value.filter { it.entity.transportUrl.contains("torrentio.strem.fun") }
+                    .forEach { repo.remove(it.entity.transportUrl) }
+                repo.install(preset.url)
+                preset
+            }.onSuccess { p ->
+                onResult(
+                    "Torrentio configurado: prioridad latino y máx. tamaño aplicado" +
+                        (p.debrid?.let { " · con $it" } ?: " · sin debrid: configura Real-Debrid o TorBox para reproducir")
+                )
+            }.onFailure { onResult(it.toUserMessage()) }
             _busy.value = false
         }
     }
@@ -117,6 +143,28 @@ fun AddonsScreen(main: MainViewModel) {
                     enabled = url.isNotBlank() && !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp)),
                 ) { Text("Instalar") }
                 if (busy) CircularProgressIndicator()
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Configuración rápida", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Torrentio: se instala con tu idioma prioritario y tamaño máximo (Ajustes › Streams) y tu clave de " +
+                            "Real-Debrid o TorBox. Vuelve a pulsarlo si cambias esos ajustes o la clave.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = { vm.installTorrentio(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
+                        Text("Configurar Torrentio (latino, 4K ≤ tamaño máx.)")
+                    }
+                    Text(
+                        "Comet: su configuración se genera cifrada en su propia página. Desde el móvil abre comet.elfhosted.com/configure, " +
+                            "elige tu servicio debrid y su clave, idioma preferido Latino/Spanish y tamaño máximo 20 GB, pulsa «Copy link» " +
+                            "y pégalo en Ajustes › Pasar listas con QR (campo Addon). Aunque no lo configures, la app ya pone primero " +
+                            "los enlaces latinos y oculta los 4K de más de 20 GB.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
         item {

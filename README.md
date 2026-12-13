@@ -57,6 +57,14 @@ Con la clave de TMDb configurada, **Explorar** muestra arriba las filas de TMDb:
 
 **Todo el catálogo de TMDb:** las filas *Todas las películas* y *Todas las series* usan `/discover` con filtros de **género, año y orden** (populares, mejor valoradas, más recientes, taquilla, A-Z) y carga infinita en **Ver todo**. Hay además una fila por cada género. Límite de la API de TMDb: cada consulta llega como máximo a la página 500 (10 000 títulos); para llegar al resto se combinan filtros (por ejemplo, año por año).
 
+### Preferencias de streams (Latino primero, 4K ≤ 20 GB)
+`StreamRanker` lee lo que cada addon muestra en el texto del stream (idioma, resolución y tamaño) y, según **Ajustes › Streams de addons**, pone primero el idioma prioritario (Español latino por defecto) y oculta —o manda al final— los 4K que superen el tamaño máximo (20 GB por defecto). Funciona con cualquier addon, esté configurado o no.
+
+**Torrentio:** *Addons › Configurar Torrentio* genera su URL con `language=latino,spanish`, `sizefilter`, sin CAM/Screener y tu clave de Real-Debrid o TorBox. **Comet** cifra su configuración en su propia página: configúralo desde el móvil en comet.elfhosted.com/configure (idioma Latino/Spanish, tamaño máximo 20 GB, tu debrid) y pásalo con el QR.
+
+### Pasar listas con QR (móvil → TV)
+*Ajustes › Pasar listas con QR* abre en la TV un pequeño servidor web local (NanoHTTPD, solo mientras el QR está en pantalla y con un código aleatorio) y muestra un QR. Desde el móvil, en la misma Wi-Fi, se abre un formulario para enviar listas M3U (varias), una cuenta Xtream, URLs de addons y claves de TMDb, OMDb, Real-Debrid y TorBox. Todo se aplica al instante en la TV.
+
 ### Nuvio
 **Nuvio no ofrece una API pública documentada.** Es una app cliente (alternativa a Stremio, código abierto) que usa addons de Stremio y además su propio sistema de *plugins*, que ejecutan código en el dispositivo y solo funcionan dentro de Nuvio. El antiguo addon "Nuvio Streams" ya no existe. **Alternativa más robusta, ya implementada:** como Nuvio se basa en el protocolo de addons de Stremio, cualquier URL de addon que uses en Nuvio funciona en IptvDoom desde la pantalla Addons. Los plugins propios de Nuvio no se soportan a propósito: dependen de código remoto sin un contrato público estable.
 

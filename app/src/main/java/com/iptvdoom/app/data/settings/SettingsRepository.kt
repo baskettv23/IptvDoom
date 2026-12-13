@@ -36,6 +36,14 @@ enum class QualityCap(val label: String, val height: Int) {
     P360("360p", 360),
 }
 
+/** Idioma que se pone primero en la lista de streams de los addons. */
+enum class StreamLanguage(val label: String) {
+    LATINO("Español latino"),
+    CASTELLANO("Español de España"),
+    ENGLISH("Inglés"),
+    NONE("Sin preferencia"),
+}
+
 enum class DecoderMode(val label: String) {
     HARDWARE("Hardware (recomendado)"),
     SOFTWARE("Software (compatibilidad)"),
@@ -74,6 +82,12 @@ data class AppSettings(
     val pinHash: String? = null,
     val protectSettings: Boolean = false,
     val hideLockedGroups: Boolean = false,
+    // Streams de addons
+    val streamLanguage: StreamLanguage = StreamLanguage.LATINO,
+    /** Tamaño máximo para streams 4K en GB (0 = sin límite). */
+    val max4kSizeGb: Int = 20,
+    /** Ocultar los que no cumplen (si no, solo se mandan al final). */
+    val hideOversized: Boolean = true,
 ) {
     val parentalEnabled get() = pinHash != null
 
@@ -112,6 +126,9 @@ class SettingsRepository @Inject constructor(
         val pinHash = stringPreferencesKey("pin_hash")
         val protectSettings = booleanPreferencesKey("protect_settings")
         val hideLocked = booleanPreferencesKey("hide_locked")
+        val streamLang = stringPreferencesKey("stream_lang")
+        val max4k = intPreferencesKey("max_4k_gb")
+        val hideOversized = booleanPreferencesKey("hide_oversized")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -142,6 +159,9 @@ class SettingsRepository @Inject constructor(
             pinHash = p[K.pinHash],
             protectSettings = p[K.protectSettings] ?: d.protectSettings,
             hideLockedGroups = p[K.hideLocked] ?: d.hideLockedGroups,
+            streamLanguage = enumOr(p[K.streamLang], d.streamLanguage),
+            max4kSizeGb = p[K.max4k] ?: d.max4kSizeGb,
+            hideOversized = p[K.hideOversized] ?: d.hideOversized,
         )
     }
 
@@ -181,4 +201,7 @@ class SettingsRepository @Inject constructor(
     }
     suspend fun setProtectSettings(v: Boolean) = context.dataStore.edit { it[K.protectSettings] = v }
     suspend fun setHideLocked(v: Boolean) = context.dataStore.edit { it[K.hideLocked] = v }
+    suspend fun setStreamLanguage(l: StreamLanguage) = context.dataStore.edit { it[K.streamLang] = l.name }
+    suspend fun setMax4kSize(gb: Int) = context.dataStore.edit { it[K.max4k] = gb }
+    suspend fun setHideOversized(v: Boolean) = context.dataStore.edit { it[K.hideOversized] = v }
 }
