@@ -30,6 +30,12 @@
     return out;
   }
 
+  function abortError() {
+    var e = new Error('The operation was aborted.'); e.name = 'AbortError'; return e;
+  }
+
+  window.global = window;
+
   window.fetch = function (input, opts) {
     opts = opts || {};
     var url = typeof input === 'string' ? input : (input && input.url) || String(input);
@@ -39,7 +45,14 @@
     }
     return new Promise(function (resolve, reject) {
       var id = ++seq;
+      var signal = opts.signal;
+      if (signal && signal.aborted) { reject(abortError()); return; }
       pending[id] = { resolve: resolve, reject: reject, url: url };
+      if (signal && signal.addEventListener) {
+        signal.addEventListener('abort', function () {
+          if (pending[id]) { delete pending[id]; reject(abortError()); }
+        });
+      }
       NuvioBridge.request(id, url, JSON.stringify({
         method: (opts.method || 'GET').toUpperCase(),
         headers: plainHeaders(opts.headers),
@@ -55,8 +68,10 @@
     if (!p) return;
     delete pending[id];
     if (error) { p.reject(new TypeError('fetch failed: ' + error)); return; }
-    var headers = makeHeaders(JSON.parse(headersJson || '{}'));
+    var rawHeaders = JSON.parse(headersJson || '{}');
+    var headers = makeHeaders(rawHeaders);
     p.resolve({
+      _rawHeaders: rawHeaders,
       ok: status >= 200 && status < 300,
       status: status,
       statusText: statusText,
@@ -140,6 +155,94 @@
     }
   };
 
+
+  // ---------------- axios (subconjunto) sobre fetch ----------------
+  function buildUrl(url, params) {
+    if (!params) return url;
+    var q = Object.keys(params).filter(function (k) { return params[k] != null; })
+      .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    if (!q) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + q;
+  }
+
+  function createAxios(defaults) {
+    defaults = defaults || {};
+    function request(config) {
+      config = Object.assign({}, defaults, config || {});
+      config.headers = Object.assign({}, defaults.headers || {}, (config && config.headers) || {});
+      var url = (config.baseURL && !/^https?:/i.test(config.url) ? config.baseURL.replace(/\/$/, '') + '/' + String(config.url).replace(/^\//, '') : config.url);
+      url = buildUrl(url, config.params);
+      var method = (config.method || 'get').toUpperCase();
+      var body = config.data;
+      if (body != null && typeof body === 'object' && !(typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)) {
+        var hasCt = Object.keys(config.headers).some(function (k) { return k.toLowerCase() === 'content-type'; });
+        if (!hasCt) config.headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(body);
+      } else if (body != null && typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+        config.headers['Content-Type'] = config.headers['Content-Type'] || 'application/x-www-form-urlencoded';
+        body = body.toString();
+      }
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = null;
+      if (config.signal && controller) config.signal.addEventListener('abort', function () { controller.abort(); });
+      var p = window.fetch(url, {
+        method: method,
+        headers: config.headers,
+        body: (method === 'GET' || method === 'HEAD') ? undefined : body,
+        redirect: config.maxRedirects === 0 ? 'manual' : 'follow',
+        signal: controller ? controller.signal : undefined
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var raw = res._rawHeaders || {};
+          var headers = {};
+          Object.keys(raw).forEach(function (k) {
+            var lk = k.toLowerCase();
+            headers[lk] = lk === 'set-cookie' ? String(raw[k]).split('\n') : raw[k];
+          });
+          var data = text;
+          var rt = config.responseType;
+          if (rt !== 'text' && rt !== 'arraybuffer' && rt !== 'blob' && typeof text === 'string') {
+            try { var t = text.trim(); if (t && (t[0] === '{' || t[0] === '[' || rt === 'json')) data = JSON.parse(t); } catch (e) { data = text; }
+          }
+          var response = {
+            data: data, status: res.status, statusText: res.statusText, headers: headers, config: config,
+            request: { responseURL: res.url, res: { responseUrl: res.url } }
+          };
+          var validate = config.validateStatus === undefined ? function (s) { return s >= 200 && s < 300; } : config.validateStatus;
+          if (!validate || validate(res.status)) return response;
+          var err = new Error('Request failed with status code ' + res.status);
+          err.response = response; err.config = config; err.isAxiosError = true; err.code = 'ERR_BAD_RESPONSE';
+          throw err;
+        });
+      }, function (e) {
+        var err = new Error(e && e.name === 'AbortError' ? 'timeout of ' + (config.timeout || 0) + 'ms exceeded' : (e && e.message) || 'Network Error');
+        err.code = e && e.name === 'AbortError' ? 'ECONNABORTED' : 'ERR_NETWORK';
+        err.config = config; err.isAxiosError = true;
+        throw err;
+      });
+      if (config.timeout && controller) {
+        timer = setTimeout(function () { controller.abort(); }, config.timeout);
+        p = p.then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+      }
+      return p;
+    }
+    var instance = function (a, b) { return typeof a === 'string' ? request(Object.assign({}, b || {}, { url: a })) : request(a); };
+    instance.request = request;
+    ['get', 'delete', 'head', 'options'].forEach(function (m) {
+      instance[m] = function (url, config) { return request(Object.assign({}, config || {}, { url: url, method: m })); };
+    });
+    ['post', 'put', 'patch'].forEach(function (m) {
+      instance[m] = function (url, data, config) { return request(Object.assign({}, config || {}, { url: url, method: m, data: data })); };
+    });
+    instance.create = function (cfg) { return createAxios(Object.assign({}, defaults, cfg || {})); };
+    instance.defaults = defaults;
+    instance.isAxiosError = function (e) { return !!(e && e.isAxiosError); };
+    instance.interceptors = { request: { use: function () {} }, response: { use: function () {} } };
+    instance.default = instance; // para __toESM(require("axios")).default
+    return instance;
+  }
+  var axios = createAxios({});
+
   // ---------------- require ----------------
   window.require = function (name) {
     if (name === 'crypto-js') {
@@ -147,6 +250,7 @@
       return window.CryptoJS;
     }
     if (name === 'cheerio' || name === 'cheerio-without-node-native' || name === 'react-native-cheerio') return cheerio;
+    if (name === 'axios') return axios;
     throw new Error('Módulo no disponible en IptvDoom: ' + name);
   };
 

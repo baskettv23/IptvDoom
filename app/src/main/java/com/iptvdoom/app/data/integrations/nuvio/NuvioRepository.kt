@@ -173,7 +173,12 @@ class NuvioPluginSource(private val p: NuvioPluginEntity, private val repo: Nuvi
 
     override suspend fun streams(type: String, id: String): List<StreamOption> {
         val (tmdbId, season, episode) = repo.resolveIds(type, id)
-        val arr = repo.runPlugin(p, tmdbId, if (type == "series") "tv" else "movie", season, episode)
+        val arr = try {
+            repo.runPlugin(p, tmdbId, if (type == "series") "tv" else "movie", season, episode)
+        } catch (e: IntegrationException) {
+            // Mensaje con el nombre del plugin para saber cuál falla
+            throw IntegrationException(e.service, e.kind, "${p.name}: ${e.detail ?: ""}".trimEnd(' ', ':'), e.retryAfterSeconds, e)
+        }
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { s ->
             val url = s.optString("url").takeIf { it.startsWith("http") } ?: return@mapNotNull null
             val headers = HashMap<String, String>()

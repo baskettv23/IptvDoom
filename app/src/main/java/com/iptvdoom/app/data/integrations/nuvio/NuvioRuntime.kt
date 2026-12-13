@@ -48,6 +48,7 @@ class NuvioRuntime @Inject constructor(
     private val main = Handler(Looper.getMainLooper())
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = baseClient.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val noRedirect = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
     private val initLock = Mutex()
 
     private var webView: WebView? = null
@@ -88,10 +89,13 @@ class NuvioRuntime @Inject constructor(
             if (headers.keys().asSequence().none { it.equals("user-agent", true) }) builder.header("User-Agent", ua)
             val body = bodyStr?.toRequestBody((contentType ?: "application/x-www-form-urlencoded").toMediaTypeOrNull())
             builder.method(method, if (method == "GET" || method == "HEAD") null else (body ?: ByteArray(0).toRequestBody(null)))
-            val client = if (opts.optString("redirect") == "manual") http.newBuilder().followRedirects(false).build() else http
+            val client = if (opts.optString("redirect") == "manual") noRedirect else http
             client.newCall(builder.build()).execute().use { resp ->
                 val h = JSONObject()
-                resp.headers.names().forEach { n -> h.put(n, resp.headers(n).joinToString(", ")) }
+                // set-cookie separado por saltos de línea (las fechas llevan comas)
+                resp.headers.names().forEach { n ->
+                    h.put(n, resp.headers(n).joinToString(if (n.equals("set-cookie", true)) "\n" else ", "))
+                }
                 val text = resp.body?.string().orEmpty()
                 "__fetchDone($id, ${resp.code}, ${JSONObject.quote(resp.message)}, ${JSONObject.quote(h.toString())}, " +
                     "${JSONObject.quote(text)}, ${JSONObject.quote(resp.request.url.toString())}, null)"

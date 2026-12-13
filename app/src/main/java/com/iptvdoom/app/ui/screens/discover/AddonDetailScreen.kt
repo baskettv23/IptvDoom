@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -284,7 +285,19 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                 CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Consultando addons…")
             }
             else -> {
-                results.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                // Errores plegados: con muchos plugins/addons no deben tapar los enlaces
+                if (results.errors.isNotEmpty()) {
+                    var showErrors by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                    TextButton(onClick = { showErrors = !showErrors }, modifier = Modifier.tvFocus(RoundedCornerShape(12.dp))) {
+                        Text(
+                            "${results.errors.size} fuentes sin enlaces o con error " + if (showErrors) "▲" else "▼",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (showErrors) results.errors.forEach {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 if (results.hiddenOversized > 0) Text(
                     "${results.hiddenOversized} enlaces 4K ocultos por superar el tamaño máximo (Ajustes › Streams).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
