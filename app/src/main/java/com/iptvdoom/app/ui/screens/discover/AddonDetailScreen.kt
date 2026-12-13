@@ -1,0 +1,313 @@
+package com.iptvdoom.app.ui.screens.discover
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import com.iptvdoom.app.data.integrations.ResolvedStream
+import com.iptvdoom.app.data.integrations.StreamResolver
+import com.iptvdoom.app.data.integrations.stremio.AddonRepository
+import com.iptvdoom.app.data.integrations.stremio.StreamResults
+import com.iptvdoom.app.domain.integrations.MetaDetail
+import com.iptvdoom.app.domain.integrations.MetaVideo
+import com.iptvdoom.app.domain.integrations.StreamOption
+import com.iptvdoom.app.domain.integrations.StreamTarget
+import com.iptvdoom.app.domain.integrations.TrackedItem
+import com.iptvdoom.app.domain.model.PlaybackRequest
+import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.components.LoadingBox
+import com.iptvdoom.app.ui.components.tvFocus
+import com.iptvdoom.app.util.toUserMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class AddonDetailViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val repo: AddonRepository,
+    private val resolver: StreamResolver,
+) : ViewModel() {
+    val type: String = savedState["type"] ?: "movie"
+    val id: String = savedState["id"] ?: ""
+
+    private val _meta = MutableStateFlow<MetaDetail?>(null)
+    val meta: StateFlow<MetaDetail?> = _meta.asStateFlow()
+    private val _metaError = MutableStateFlow<String?>(null)
+    val metaError: StateFlow<String?> = _metaError.asStateFlow()
+    private val _loadingMeta = MutableStateFlow(true)
+    val loadingMeta: StateFlow<Boolean> = _loadingMeta.asStateFlow()
+
+    private val _season = MutableStateFlow<Int?>(null)
+    val season: StateFlow<Int?> = _season.asStateFlow()
+
+    /** Vídeo cuyos streams se muestran (película: el propio id). */
+    private val _selectedVideo = MutableStateFlow<MetaVideo?>(null)
+    val selectedVideo: StateFlow<MetaVideo?> = _selectedVideo.asStateFlow()
+
+    private val _streams = MutableStateFlow<StreamResults?>(null)
+    val streams: StateFlow<StreamResults?> = _streams.asStateFlow()
+
+    /** Texto de progreso al resolver un torrent con debrid. */
+    private val _resolving = MutableStateFlow<String?>(null)
+    val resolving: StateFlow<String?> = _resolving.asStateFlow()
+    private var resolveJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            runCatching { repo.meta(type, id) }
+                .onSuccess { m ->
+                    _meta.value = m
+                    val seasons = m?.videos?.mapNotNull { it.season }?.distinct()?.sorted().orEmpty()
+                    _season.value = seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull()
+                    // Películas (o metas sin vídeos): pedir streams ya
+                    if (m == null || m.videos.isEmpty() || type == "movie") loadStreams(null)
+                }
+                .onFailure {
+                    _metaError.value = it.toUserMessage()
+                    loadStreams(null)
+                }
+            _loadingMeta.value = false
+        }
+    }
+
+    fun selectSeason(s: Int) { _season.value = s }
+
+    fun loadStreams(video: MetaVideo?) {
+        _selectedVideo.value = video
+        _streams.value = null
+        viewModelScope.launch { _streams.value = repo.streams(type, video?.id ?: id) }
+    }
+
+    /** IDs IMDb ("tt…") permiten registrar en Trakt. */
+    private fun tracking(video: MetaVideo?): TrackedItem? {
+        val name = _meta.value?.name ?: return null
+        if (!id.startsWith("tt")) return null
+        val imdb = id.substringBefore(':')
+        return if (video?.season != null && video.episode != null) TrackedItem.Episode(null, imdb, video.season, video.episode, name)
+        else if (type == "movie") TrackedItem.Movie(null, imdb, name) else null
+    }
+
+    fun play(option: StreamOption, main: MainViewModel, openExternal: (String) -> Unit) {
+        resolveJob?.cancel()
+        resolveJob = viewModelScope.launch {
+            _resolving.value = "Preparando…"
+            runCatching { resolver.resolve(option) { _resolving.value = it } }
+                .onSuccess { r ->
+                    when (r) {
+                        is ResolvedStream.OpenExternally -> openExternal(r.url)
+                        is ResolvedStream.Playable -> {
+                            val video = _selectedVideo.value
+                            val m = _meta.value
+                            val title = buildString {
+                                append(m?.name ?: option.title)
+                                if (video?.season != null && video.episode != null) append(" · T${video.season}E${video.episode}")
+                            }
+                            main.play(
+                                PlaybackRequest(
+                                    key = "addon:$type:${video?.id ?: id}", title = title, url = r.url,
+                                    logo = m?.poster, isLive = type == "channel" || type == "tv",
+                                    userAgent = r.userAgent, referrer = r.referrer, playlistId = -1, group = null,
+                                    subtitle = listOfNotNull(option.sourceName, r.via).joinToString(" · "),
+                                    tracking = tracking(video),
+                                )
+                            )
+                        }
+                    }
+                }
+                .onFailure { main.message(it.toUserMessage()) }
+            _resolving.value = null
+        }
+    }
+
+    fun cancelResolve() { resolveJob?.cancel(); _resolving.value = null }
+}
+
+/** Ficha de un elemento de addon: datos, temporadas/episodios y lista de streams. */
+@Composable
+fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
+    val vm: AddonDetailViewModel = hiltViewModel()
+    val meta by vm.meta.collectAsState()
+    val metaError by vm.metaError.collectAsState()
+    val loadingMeta by vm.loadingMeta.collectAsState()
+    val season by vm.season.collectAsState()
+    val selectedVideo by vm.selectedVideo.collectAsState()
+    val streams by vm.streams.collectAsState()
+    val resolving by vm.resolving.collectAsState()
+    val context = LocalContext.current
+
+    if (loadingMeta) { LoadingBox("Cargando ficha…"); return }
+    val m = meta
+    val episodes = m?.videos?.filter { season == null || it.season == season }.orEmpty()
+    val seasons = m?.videos?.mapNotNull { it.season }?.distinct()?.sorted().orEmpty()
+
+    Box(Modifier.fillMaxSize()) {
+        (m?.background ?: m?.poster)?.let {
+            AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.25f)
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.background, Color.Transparent))))
+
+        LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                IconButton(onClick = onBack, modifier = Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    AsyncImage(
+                        m?.poster, m?.name, contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(140.dp).height(210.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(m?.name ?: vm.id, style = MaterialTheme.typography.headlineMedium)
+                        val facts = listOfNotNull(m?.releaseInfo, m?.runtime, m?.rating?.let { "★ $it" }, m?.genres?.takeIf { it.isNotEmpty() }?.joinToString())
+                        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary)
+                        m?.description?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis) }
+                        m?.let { Text("Ficha: ${it.sourceName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        metaError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+
+            // Series: temporadas y episodios
+            if (episodes.isNotEmpty() && vm.type != "movie") {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons) { s ->
+                            FilterChip(
+                                selected = s == season, onClick = { vm.selectSeason(s) },
+                                label = { Text(if (s == 0) "Especiales" else "Temporada $s") },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
+                    }
+                }
+                items(episodes) { v ->
+                    val sel = v.id == selectedVideo?.id
+                    val shape = RoundedCornerShape(10.dp)
+                    Row(
+                        Modifier.fillMaxWidth().tvFocus(shape, 1.01f).clip(shape)
+                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface)
+                            .clickable { vm.loadStreams(v) }.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${v.episode ?: "-"}", Modifier.width(36.dp), color = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(v.title.ifBlank { "Episodio ${v.episode}" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            v.overview?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                    if (sel) StreamsBlock(streams, vm, main, context)
+                }
+            } else {
+                item { StreamsBlock(streams, vm, main, context) }
+            }
+        }
+    }
+
+    resolving?.let { msg ->
+        AlertDialog(
+            onDismissRequest = vm::cancelResolve,
+            title = { Text("Preparando stream") },
+            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text(msg) } },
+            confirmButton = { TextButton(onClick = vm::cancelResolve) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun StreamsBlock(results: StreamResults?, vm: AddonDetailViewModel, main: MainViewModel, context: android.content.Context) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Streams", style = MaterialTheme.typography.titleLarge)
+        when {
+            results == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Consultando addons…")
+            }
+            else -> {
+                results.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                if (results.streams.isEmpty()) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                results.streams.forEach { s ->
+                    val shape = RoundedCornerShape(10.dp)
+                    Row(
+                        Modifier.fillMaxWidth().tvFocus(shape, 1.01f).clip(shape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable {
+                                vm.play(s, main) { url ->
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        .onFailure { main.message("No hay ninguna app para abrir este enlace") }
+                                }
+                            }.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            when (s.target) {
+                                is StreamTarget.Url -> Icons.Default.PlayArrow
+                                is StreamTarget.Torrent -> Icons.Default.CloudQueue
+                                is StreamTarget.External -> Icons.Default.OpenInNew
+                            },
+                            null, tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            s.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Text(
+                                when (s.target) {
+                                    is StreamTarget.Url -> "${s.sourceName} · directo"
+                                    is StreamTarget.Torrent -> "${s.sourceName} · torrent (necesita Real-Debrid o TorBox)"
+                                    is StreamTarget.External -> "${s.sourceName} · se abre fuera de la app"
+                                },
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -24,12 +24,13 @@ class IntegrationsRepository @Inject constructor(
     private val metadataRepo: MetadataRepository,
 ) {
     /** Clave secreta principal de cada servicio con clave simple. */
-    private fun keyName(id: ServiceId) = when (id) {
+    private fun keyName(id: ServiceId): String = when (id) {
         ServiceId.REAL_DEBRID -> SecretKeys.RD_TOKEN
         ServiceId.TORBOX -> SecretKeys.TORBOX_KEY
         ServiceId.TMDB -> SecretKeys.TMDB_KEY
         ServiceId.OMDB -> SecretKeys.OMDB_KEY
         ServiceId.TRAKT -> SecretKeys.TRAKT_CLIENT_ID
+        ServiceId.STREMIO_ADDON -> "" // los addons no usan clave: se gestionan en la pantalla Addons
     }
 
     /** Servicios con algo guardado (se recalcula cuando cambia el almacén). */

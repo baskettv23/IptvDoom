@@ -1,0 +1,103 @@
+package com.iptvdoom.app.data.integrations
+
+import com.iptvdoom.app.domain.integrations.DebridFile
+import com.iptvdoom.app.domain.integrations.DebridService
+import com.iptvdoom.app.domain.integrations.ErrorKind
+import com.iptvdoom.app.domain.integrations.IntegrationException
+import com.iptvdoom.app.domain.integrations.ServiceId
+import com.iptvdoom.app.domain.integrations.StreamOption
+import com.iptvdoom.app.domain.integrations.StreamTarget
+import kotlinx.coroutines.delay
+import java.net.URLEncoder
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Resultado de resolver una opción de stream. */
+sealed interface ResolvedStream {
+    data class Playable(val url: String, val userAgent: String?, val referrer: String?, val via: String?) : ResolvedStream
+    data class OpenExternally(val url: String) : ResolvedStream
+}
+
+/**
+ * Convierte un StreamOption en algo reproducible:
+ *  - URL HTTP → directa (con User-Agent/Referer si el addon los pide).
+ *  - Torrent (infoHash) → se envía al primer servicio debrid configurado y se
+ *    espera a que esté listo. La app no hace P2P: sin debrid no se reproduce.
+ *  - YouTube/web → se abre fuera.
+ * Solo usa la interfaz DebridService, así sirve para cualquier debrid futuro.
+ */
+@Singleton
+class StreamResolver @Inject constructor(
+    private val debrid: Set<@JvmSuppressWildcards DebridService>,
+) {
+    /** Tiempo máximo esperando a que el debrid tenga el torrent listo. */
+    private val maxWaitMs = 90_000L
+
+    suspend fun resolve(option: StreamOption, onProgress: (String) -> Unit = {}): ResolvedStream =
+        when (val t = option.target) {
+            is StreamTarget.Url -> ResolvedStream.Playable(
+                url = t.url,
+                userAgent = t.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value,
+                referrer = t.headers.entries.firstOrNull { it.key.equals("Referer", true) || it.key.equals("Referrer", true) }?.value,
+                via = null,
+            )
+            is StreamTarget.External -> ResolvedStream.OpenExternally(t.url)
+            is StreamTarget.Torrent -> resolveTorrent(t, option.filename, onProgress)
+        }
+
+    private suspend fun resolveTorrent(t: StreamTarget.Torrent, filename: String?, onProgress: (String) -> Unit): ResolvedStream {
+        val services = debrid.sortedBy { it.id.ordinal }.filter { it.isConfigured() }
+        if (services.isEmpty()) {
+            throw IntegrationException(
+                ServiceId.STREMIO_ADDON, ErrorKind.NOT_CONFIGURED,
+                "Este stream es un torrent: configura Real-Debrid o TorBox en Servicios para reproducirlo",
+            )
+        }
+        val magnet = buildString {
+            append("magnet:?xt=urn:btih:").append(t.infoHash)
+            t.trackers.take(10).forEach { append("&tr=").append(URLEncoder.encode(it, "UTF-8")) }
+        }
+        var lastError: IntegrationException? = null
+        for (s in services) {
+            try {
+                return ResolvedStream.Playable(resolveWith(s, magnet, t.infoHash, t.fileIdx, filename, onProgress), null, null, s.id.label)
+            } catch (e: IntegrationException) {
+                lastError = e // probar el siguiente servicio
+            }
+        }
+        throw lastError ?: IntegrationException(ServiceId.STREMIO_ADDON, ErrorKind.UNKNOWN)
+    }
+
+    private suspend fun resolveWith(
+        s: DebridService, magnet: String, hash: String, fileIdx: Int?, filename: String?, onProgress: (String) -> Unit,
+    ): String {
+        onProgress("Enviando a ${s.id.label}…")
+        val id = s.addMagnet(magnet)
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            val item = s.list().firstOrNull { it.id == id || it.name.contains(hash, ignoreCase = true) }
+            if (item != null && item.ready) {
+                val files = s.files(item)
+                val file = pickFile(files, fileIdx, filename)
+                    ?: throw IntegrationException(s.id, ErrorKind.NOT_FOUND, "No hay archivo de vídeo en el torrent")
+                onProgress("Obteniendo enlace…")
+                return s.streamUrl(item, file)
+            }
+            onProgress(if (item != null) "${s.id.label}: ${item.status} ${item.progress}%" else "${s.id.label}: preparando…")
+            delay(3000)
+        }
+        throw IntegrationException(
+            s.id, ErrorKind.REJECTED,
+            "no estaba en caché y sigue descargándose; revisa la sección Nube en unos minutos",
+        )
+    }
+
+    /** Elige el archivo: por nombre sugerido, por índice o el vídeo más grande. */
+    private fun pickFile(files: List<DebridFile>, fileIdx: Int?, filename: String?): DebridFile? {
+        if (files.isEmpty()) return null
+        filename?.let { name -> files.firstOrNull { it.name.equals(name, true) || name.endsWith(it.name, true) }?.let { return it } }
+        val videos = files.filter { it.isVideo }
+        if (fileIdx != null) files.getOrNull(fileIdx)?.takeIf { it.isVideo }?.let { return it }
+        return (videos.ifEmpty { files }).maxByOrNull { it.size }
+    }
+}

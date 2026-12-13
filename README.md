@@ -40,6 +40,24 @@ Cada servicio es un módulo independiente en `data/integrations/<servicio>/` que
 - **Nube** lista tus descargas de Real-Debrid/TorBox y reproduce los archivos de vídeo directamente.
 - Ningún servicio es obligatorio: sin claves, la app funciona igual que antes.
 
+### Addons compatibles con Stremio (`ContentSource`)
+
+`domain/integrations/ContentSource.kt` define la interfaz común de **proveedor de catálogo y streams**. La implementa `StremioAddonSource` (cliente propio del protocolo público de addons de Stremio, sin código de Stremio):
+
+- **Instalar**: pantalla **Addons**, pega `…/manifest.json`, la URL base o `stremio://…`. Se valida el manifiesto (`id`, `resources`, `types`, `catalogs`, `idPrefixes`, `behaviorHints`). Si el addon exige configuración (`configurationRequired`), se avisa de que hay que configurarlo antes en su página `/configure`.
+- **Catálogos**: `/catalog/{type}/{id}.json` y, con parámetros, `/catalog/{type}/{id}/search=…&genre=…&skip=….json`. La pantalla **Explorar** muestra una fila por catálogo y busca en todos los que admiten `search`.
+- **Fichas**: `/meta/{type}/{id}.json`, con temporadas y episodios (`videos`).
+- **Streams**: `/stream/{type}/{id}.json` de todos los addons cuyo `types`/`idPrefixes` encaje (episodios: `tt…:temporada:episodio`), consultados en paralelo con 20 s de límite por addon; un addon caído no bloquea a los demás.
+- **Resolución** (`StreamResolver`): `url` → reproducción directa (respeta `proxyHeaders` de User-Agent/Referer); `infoHash` → se envía a Real-Debrid o TorBox y se espera hasta 90 s a que esté listo (la app no hace P2P); `ytId`/`externalUrl` → se abre fuera.
+- Errores por addon con su nombre (HTTP 404/429/5xx, JSON inválido, tiempo agotado). Orden y activación de cada addon configurables.
+- Con ids IMDb (`tt…`), lo visto desde addons también se registra en Trakt.
+
+### Nuvio
+**Nuvio no ofrece una API pública documentada.** Es una app cliente (alternativa a Stremio, código abierto) que usa addons de Stremio y además su propio sistema de *plugins*, que ejecutan código en el dispositivo y solo funcionan dentro de Nuvio. El antiguo addon "Nuvio Streams" ya no existe. **Alternativa más robusta, ya implementada:** como Nuvio se basa en el protocolo de addons de Stremio, cualquier URL de addon que uses en Nuvio funciona en IptvDoom desde la pantalla Addons. Los plugins propios de Nuvio no se soportan a propósito: dependen de código remoto sin un contrato público estable.
+
+### Cebrid
+**No existe un servicio público llamado "Cebrid"** con API documentada; parece una errata de "Debrid" (que ya cubren Real-Debrid y TorBox). Si buscabas otro servicio debrid, las alternativas con API pública documentada son **AllDebrid**, **Premiumize** y **Debrid-Link**; cualquiera se añade como una implementación más de `DebridService` (y la resolución de torrents de los addons lo usaría automáticamente).
+
 ### Sobre "Track"
 No existe un servicio público llamado "Track" para seguimiento de contenido: el estándar es **Trakt** (trakt.tv), con API pública documentada, y es lo que se integró. Si querías otra cosa: el **historial y la reanudación local** ya funcionan sin cuenta; como alternativa a Trakt, **Simkl** también tiene API pública y se añadiría como otra implementación de `TrackingService`.
 

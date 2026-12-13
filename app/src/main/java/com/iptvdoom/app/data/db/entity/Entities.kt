@@ -173,3 +173,16 @@ data class MetadataCacheEntity(
     val source: String,
     val fetchedAt: Long,
 )
+
+/** Addon del protocolo Stremio instalado por el usuario. */
+@Entity(tableName = "addons")
+data class AddonEntity(
+    /** URL base del addon (sin /manifest.json). */
+    @PrimaryKey val transportUrl: String,
+    val name: String,
+    /** Manifiesto en JSON tal cual lo sirvió el addon. */
+    val manifestJson: String,
+    val enabled: Boolean,
+    val position: Int,
+    val installedAt: Long,
+)

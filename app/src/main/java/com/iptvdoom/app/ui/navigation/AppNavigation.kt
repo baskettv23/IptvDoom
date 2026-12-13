@@ -13,7 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.LiveTv
@@ -59,6 +61,9 @@ import com.iptvdoom.app.ui.components.OfflineBanner
 import com.iptvdoom.app.ui.components.PinDialog
 import com.iptvdoom.app.ui.components.UpdateDialog
 import com.iptvdoom.app.ui.screens.debrid.DebridScreen
+import com.iptvdoom.app.ui.screens.addons.AddonsScreen
+import com.iptvdoom.app.ui.screens.discover.AddonDetailScreen
+import com.iptvdoom.app.ui.screens.discover.DiscoverScreen
 import com.iptvdoom.app.ui.screens.integrations.IntegrationsScreen
 import com.iptvdoom.app.ui.screens.movie.MovieDetailScreen
 import com.iptvdoom.app.ui.components.tvFocus
@@ -81,8 +86,10 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector) {
     FAVORITES("favorites", "Favoritos", Icons.Default.Favorite),
     SEARCH("search", "Buscar", Icons.Default.Search),
     RECORDINGS("recordings", "Grabaciones", Icons.Default.FiberManualRecord),
+    DISCOVER("discover", "Explorar", Icons.Default.Explore),
     CLOUD("cloud", "Nube", Icons.Default.Cloud),
     PLAYLISTS("playlists", "Listas", Icons.AutoMirrored.Filled.PlaylistPlay),
+    ADDONS("addons", "Addons", Icons.Default.Widgets),
     SERVICES("services", "Servicios", Icons.Default.Extension),
     SETTINGS("settings", "Ajustes", Icons.Default.Settings),
     MORE("more", "Más", Icons.Default.Menu),
@@ -192,6 +199,20 @@ fun AppRoot(vm: MainViewModel) {
                         composable(Dest.SETTINGS.route) { SettingsScreen(vm) }
                         composable(Dest.CLOUD.route) { DebridScreen(vm, onOpenServices = { nav.navigateTop(Dest.SERVICES.route) }) }
                         composable(Dest.SERVICES.route) { IntegrationsScreen() }
+                        composable(Dest.ADDONS.route) { AddonsScreen(vm) }
+                        composable(Dest.DISCOVER.route) {
+                            DiscoverScreen(
+                                onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
+                                onManageAddons = { nav.navigateTop(Dest.ADDONS.route) },
+                            )
+                        }
+                        composable(
+                            "addonDetail/{type}/{id}",
+                            arguments = listOf(
+                                navArgument("type") { type = NavType.StringType },
+                                navArgument("id") { type = NavType.StringType },
+                            ),
+                        ) { AddonDetailScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Dest.MORE.route) { MoreScreen(onOpen = { nav.navigate(it.route) }, onUpdate = vm::checkUpdate) }
                         composable(
                             "movieDetail/{key}",

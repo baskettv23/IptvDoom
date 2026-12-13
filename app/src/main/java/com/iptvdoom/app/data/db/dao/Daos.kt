@@ -13,6 +13,7 @@ import com.iptvdoom.app.data.db.entity.GroupCountRow
 import com.iptvdoom.app.data.db.entity.HistoryEntity
 import com.iptvdoom.app.data.db.entity.LockedGroupEntity
 import com.iptvdoom.app.data.db.entity.MetadataCacheEntity
+import com.iptvdoom.app.data.db.entity.AddonEntity
 import com.iptvdoom.app.data.db.entity.PlaylistEntity
 import com.iptvdoom.app.data.db.entity.RecordingEntity
 import com.iptvdoom.app.data.db.entity.ReminderEntity
@@ -242,4 +243,22 @@ interface MetadataDao {
 
     @Query("DELETE FROM metadata_cache")
     suspend fun clear()
+}
+
+@Dao
+interface AddonDao {
+    @Query("SELECT * FROM addons ORDER BY position, installedAt")
+    fun observeAll(): Flow<List<AddonEntity>>
+
+    @Query("SELECT * FROM addons ORDER BY position, installedAt")
+    suspend fun getAll(): List<AddonEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(addon: AddonEntity)
+
+    @Query("DELETE FROM addons WHERE transportUrl = :url")
+    suspend fun delete(url: String)
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM addons")
+    suspend fun maxPosition(): Int
 }
