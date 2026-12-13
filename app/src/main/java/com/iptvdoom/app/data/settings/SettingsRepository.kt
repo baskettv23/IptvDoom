@@ -46,6 +46,7 @@ enum class StreamLanguage(val label: String) {
 
 /** Servicio debrid que usan Torrentio, Comet y la resolución de torrents. */
 enum class AddonDebrid(val label: String) {
+    BOTH("TorBox y Real-Debrid"),
     TORBOX("TorBox"),
     REAL_DEBRID("Real-Debrid"),
     AUTO("Automático (el que esté configurado)"),
@@ -97,7 +98,7 @@ data class AppSettings(
     val max4kSizeGb: Int = 20,
     /** Ocultar los que no cumplen (si no, solo se mandan al final). */
     val hideOversized: Boolean = true,
-    val addonDebrid: AddonDebrid = AddonDebrid.TORBOX,
+    val addonDebrid: AddonDebrid = AddonDebrid.BOTH,
 ) {
     val parentalEnabled get() = pinHash != null
 

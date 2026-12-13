@@ -23,11 +23,18 @@ class CometPreset @Inject constructor(
     private val settings: SettingsRepository,
     private val secrets: SecretStore,
 ) {
-    data class Result(val url: String, val debrid: String?)
+    data class Result(val url: String, val debrid: ChosenDebrid?)
 
     private val instance = "https://comet.elfhosted.com"
 
-    suspend fun build(): Result {
+    /** Una configuración por cada debrid elegido. */
+    suspend fun buildAll(): Pair<List<Result>, List<String>> {
+        val sel = chooseDebrids(settings.current().addonDebrid, secrets)
+        val list = if (sel.chosen.isEmpty()) listOf(build(null)) else sel.chosen.map { build(it) }
+        return list to sel.missing
+    }
+
+    suspend fun build(chosen: ChosenDebrid?): Result {
         val s = settings.current()
         val preferred = when (s.streamLanguage) {
             StreamLanguage.LATINO -> listOf("la", "es")
@@ -35,15 +42,12 @@ class CometPreset @Inject constructor(
             StreamLanguage.ENGLISH -> listOf("en")
             StreamLanguage.NONE -> emptyList()
         }
-        // Debrid según Ajustes › Streams (TorBox por defecto)
-        val chosen = chooseDebrid(s.addonDebrid, secrets)
         val service = when (chosen?.service) {
             AddonDebrid.TORBOX -> "torbox"
             AddonDebrid.REAL_DEBRID -> "realdebrid"
             else -> "torrent"
         }
         val key = chosen?.key.orEmpty()
-        val label = chosen?.label
 
         val config = JSONObject()
             .put("cachedOnly", false)
@@ -62,7 +66,7 @@ class CometPreset @Inject constructor(
                     .put("exclude", JSONArray())
                     .put("preferred", JSONArray(preferred)),
             )
-        return Result("$instance/${encode(config.toString())}/manifest.json", label)
+        return Result("$instance/${encode(config.toString())}/manifest.json", chosen)
     }
 
     /**

@@ -5,23 +5,32 @@ import com.iptvdoom.app.data.integrations.SecretStore
 import com.iptvdoom.app.data.settings.AddonDebrid
 import com.iptvdoom.app.util.AppException
 
-/** Servicio y clave elegidos para configurar addons. */
-data class ChosenDebrid(val service: AddonDebrid, val key: String, val label: String)
+/** Servicio y clave para configurar un addon. [short] va en el nombre (TB/RD). */
+data class ChosenDebrid(val service: AddonDebrid, val key: String, val label: String, val short: String)
+
+/** Debrids a usar y los que faltan por configurar. */
+data class DebridSelection(val chosen: List<ChosenDebrid>, val missing: List<String>)
 
 /**
- * Devuelve el debrid según la preferencia. Con TorBox o Real-Debrid elegidos
- * explícitamente, falla con un mensaje claro si falta su clave (no se cambia
- * a otro servicio sin avisar). En automático: Real-Debrid y si no TorBox.
+ * Debrids según la preferencia: TorBox, Real-Debrid, ambos (una instancia
+ * del addon por cada uno) o automático. Si se pide uno concreto y falta su
+ * clave, falla con un mensaje claro en lugar de cambiar de servicio.
  */
-suspend fun chooseDebrid(pref: AddonDebrid, secrets: SecretStore): ChosenDebrid? {
-    val tb = secrets.get(SecretKeys.TORBOX_KEY)
-    val rd = secrets.get(SecretKeys.RD_TOKEN)
+suspend fun chooseDebrids(pref: AddonDebrid, secrets: SecretStore): DebridSelection {
+    val tb = secrets.get(SecretKeys.TORBOX_KEY)?.let { ChosenDebrid(AddonDebrid.TORBOX, it, "TorBox", "TB") }
+    val rd = secrets.get(SecretKeys.RD_TOKEN)?.let { ChosenDebrid(AddonDebrid.REAL_DEBRID, it, "Real-Debrid", "RD") }
     return when (pref) {
-        AddonDebrid.TORBOX -> tb?.let { ChosenDebrid(AddonDebrid.TORBOX, it, "TorBox") }
-            ?: throw AppException("Falta la clave de TorBox: añádela en Servicios (o elige otro debrid en Ajustes › Streams).")
-        AddonDebrid.REAL_DEBRID -> rd?.let { ChosenDebrid(AddonDebrid.REAL_DEBRID, it, "Real-Debrid") }
-            ?: throw AppException("Falta el token de Real-Debrid: añádelo en Servicios (o elige otro debrid en Ajustes › Streams).")
-        AddonDebrid.AUTO -> rd?.let { ChosenDebrid(AddonDebrid.REAL_DEBRID, it, "Real-Debrid") }
-            ?: tb?.let { ChosenDebrid(AddonDebrid.TORBOX, it, "TorBox") }
+        AddonDebrid.BOTH -> {
+            val chosen = listOfNotNull(tb, rd)
+            if (chosen.isEmpty()) throw AppException("Faltan las claves de TorBox y Real-Debrid: añádelas en Servicios.")
+            DebridSelection(chosen, listOfNotNull(if (tb == null) "TorBox" else null, if (rd == null) "Real-Debrid" else null))
+        }
+        AddonDebrid.TORBOX -> DebridSelection(
+            listOf(tb ?: throw AppException("Falta la clave de TorBox: añádela en Servicios (o elige otro debrid en Ajustes › Streams).")), emptyList(),
+        )
+        AddonDebrid.REAL_DEBRID -> DebridSelection(
+            listOf(rd ?: throw AppException("Falta el token de Real-Debrid: añádelo en Servicios (o elige otro debrid en Ajustes › Streams).")), emptyList(),
+        )
+        AddonDebrid.AUTO -> DebridSelection(listOfNotNull(rd ?: tb), emptyList())
     }
 }

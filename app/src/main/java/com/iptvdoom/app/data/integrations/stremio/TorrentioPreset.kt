@@ -21,9 +21,16 @@ class TorrentioPreset @Inject constructor(
     private val settings: SettingsRepository,
     private val secrets: SecretStore,
 ) {
-    data class Result(val url: String, val debrid: String?)
+    data class Result(val url: String, val debrid: ChosenDebrid?)
 
-    suspend fun build(): Result {
+    /** Una configuración por cada debrid elegido (sin debrid: una sola, sin clave). */
+    suspend fun buildAll(): Pair<List<Result>, List<String>> {
+        val sel = chooseDebrids(settings.current().addonDebrid, secrets)
+        val list = if (sel.chosen.isEmpty()) listOf(build(null)) else sel.chosen.map { build(it) }
+        return list to sel.missing
+    }
+
+    suspend fun build(debrid: ChosenDebrid?): Result {
         val s = settings.current()
         val parts = ArrayList<String>()
         parts += "sort=qualitysize"
@@ -35,16 +42,14 @@ class TorrentioPreset @Inject constructor(
         parts += "qualityfilter=scr,cam"
         // El límite de Torrentio es general; el de "solo 4K" lo aplica la app
         if (s.max4kSizeGb > 0) parts += "sizefilter=${s.max4kSizeGb}GB"
-        // Debrid según Ajustes › Streams (TorBox por defecto)
-        val chosen = chooseDebrid(s.addonDebrid, secrets)
-        if (chosen != null) {
-            when (chosen.service) {
-                AddonDebrid.TORBOX -> parts += "torbox=${chosen.key}"
-                AddonDebrid.REAL_DEBRID -> parts += "realdebrid=${chosen.key}"
-                AddonDebrid.AUTO -> Unit
+        if (debrid != null) {
+            when (debrid.service) {
+                AddonDebrid.TORBOX -> parts += "torbox=${debrid.key}"
+                AddonDebrid.REAL_DEBRID -> parts += "realdebrid=${debrid.key}"
+                else -> Unit
             }
             parts += "debridoptions=nodownloadlinks,nocatalog"
         }
-        return Result("https://torrentio.strem.fun/${parts.joinToString("|")}/manifest.json", chosen?.label)
+        return Result("https://torrentio.strem.fun/${parts.joinToString("|")}/manifest.json", debrid)
     }
 }

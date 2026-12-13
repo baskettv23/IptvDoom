@@ -53,7 +53,7 @@ class StreamResolver @Inject constructor(
         val preferred = when (settings.current().addonDebrid) {
             AddonDebrid.TORBOX -> ServiceId.TORBOX
             AddonDebrid.REAL_DEBRID -> ServiceId.REAL_DEBRID
-            AddonDebrid.AUTO -> null
+            AddonDebrid.AUTO, AddonDebrid.BOTH -> null
         }
         val services = debrid.sortedWith(compareBy({ it.id != preferred }, { it.id.ordinal })).filter { it.isConfigured() }
         if (services.isEmpty()) {

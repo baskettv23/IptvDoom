@@ -49,14 +49,16 @@ class AddonRepository @Inject constructor(
 
     private fun wrap(e: AddonEntity): InstalledAddon {
         val manifest = runCatching { AddonManifest.parse(e.manifestJson) }.getOrNull()
-        return InstalledAddon(e, manifest, manifest?.let { StremioAddonSource(e.transportUrl, it, client) })
+        // El nombre guardado (p. ej. "Comet · RD") sustituye al del manifiesto
+        return InstalledAddon(e, manifest, manifest?.let { StremioAddonSource(e.transportUrl, it.copy(name = e.name), client) })
     }
 
     /** Fuentes activas, en el orden elegido por el usuario. */
     suspend fun activeSources(): List<ContentSource> =
         dao.getAll().filter { it.enabled }.mapNotNull { wrap(it).source }
 
-    suspend fun install(input: String): AddonManifest {
+    /** @param displayName nombre a mostrar (p. ej. "Torrentio · TB" cuando hay varias instancias). */
+    suspend fun install(input: String, displayName: String? = null): AddonManifest {
         val base = client.baseUrl(input)
         val manifest = client.fetchManifest(base)
         if (manifest.configurationRequired) {
@@ -68,7 +70,7 @@ class AddonRepository @Inject constructor(
         val existing = dao.getAll().firstOrNull { it.transportUrl == base }
         dao.upsert(
             AddonEntity(
-                transportUrl = base, name = manifest.name, manifestJson = manifest.raw,
+                transportUrl = base, name = displayName ?: manifest.name, manifestJson = manifest.raw,
                 enabled = existing?.enabled ?: true,
                 position = existing?.position ?: (dao.maxPosition() + 1),
                 installedAt = existing?.installedAt ?: System.currentTimeMillis(),
@@ -78,6 +80,8 @@ class AddonRepository @Inject constructor(
     }
 
     suspend fun remove(url: String) = dao.delete(url)
+
+    suspend fun installedNow(): List<AddonEntity> = dao.getAll()
 
     suspend fun setEnabled(e: AddonEntity, enabled: Boolean) = dao.upsert(e.copy(enabled = enabled))
 
@@ -97,7 +101,7 @@ class AddonRepository @Inject constructor(
         val errors = ArrayList<String>()
         dao.getAll().forEach { a ->
             runCatching { client.fetchManifest(a.transportUrl) }
-                .onSuccess { m -> dao.upsert(a.copy(name = m.name, manifestJson = m.raw)) }
+                .onSuccess { m -> dao.upsert(a.copy(manifestJson = m.raw)) }
                 .onFailure { errors += "${a.name}: ${it.toUserMessage()}" }
         }
         return errors

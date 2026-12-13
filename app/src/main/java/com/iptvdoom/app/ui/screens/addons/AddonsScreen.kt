@@ -88,61 +88,64 @@ class AddonsViewModel @Inject constructor(
         }
     }
 
-    /** Instala (o reinstala) Torrentio con idioma, tamaño y clave debrid de la app. */
+    /**
+     * Instala (o reinstala) Torrentio: una instancia por cada debrid elegido
+     * ("Torrentio · TB", "Torrentio · RD"), con idioma y tamaño de la app.
+     */
     fun installTorrentio(onResult: (String) -> Unit) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             runCatching {
-                val preset = torrentio.build()
-                // Quitar configuraciones anteriores de Torrentio para no duplicar
-                installed.value.filter { it.entity.transportUrl.contains("torrentio.strem.fun") }
-                    .forEach { repo.remove(it.entity.transportUrl) }
-                repo.install(preset.url)
-                preset
-            }.onSuccess { p ->
-                onResult(
-                    "Torrentio configurado: prioridad latino y máx. tamaño aplicado" +
-                        (p.debrid?.let { " · con $it" } ?: " · sin debrid: configura Real-Debrid o TorBox para reproducir")
-                )
-            }.onFailure { onResult(it.toUserMessage()) }
+                val (presets, missing) = torrentio.buildAll()
+                removeExisting("torrentio.strem.fun")
+                val done = presets.map { p ->
+                    val name = "Torrentio" + (p.debrid?.let { " · ${it.short}" } ?: "")
+                    runCatching { repo.install(p.url, name); "✔ $name" }.getOrElse { "✘ $name: ${it.toUserMessage()}" }
+                }
+                done + missing.map { "Sin clave de $it: añádela en Servicios para su instancia" }
+            }.onSuccess { onResult(it.joinToString("\n")) }
+                .onFailure { onResult(it.toUserMessage()) }
             _busy.value = false
         }
     }
 
     /**
-     * Instala Comet con idioma preferido latino/español y tu debrid, y lo
-     * prueba pidiendo streams de una película conocida para detectar
-     * "configuración inválida" o "cuenta inválida" (Comet los devuelve como stream con ⚠).
+     * Instala Comet (una instancia por debrid: "Comet · TB", "Comet · RD") y
+     * prueba cada una con una película conocida para detectar avisos de
+     * configuración o cuenta inválida (Comet los devuelve como stream con ⚠).
      */
     fun installComet(onResult: (String) -> Unit) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             runCatching {
-                val preset = comet.build()
-                installed.value.filter { it.entity.transportUrl.contains("comet.elfhosted.com") }
-                    .forEach { repo.remove(it.entity.transportUrl) }
-                val manifest = repo.install(preset.url)
-                val base = client.baseUrl(preset.url)
-                val probe = runCatching { client.getJson(manifest.name, client.resourceUrl(base, "stream", "movie", "tt0133093")) }.getOrNull()
-                val warning = probe?.optJSONArray("streams")?.let { arr ->
-                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-                        .firstOrNull { it.optString("name").contains("⚠") }
-                        ?.let { it.optString("description").ifBlank { it.optString("title") } }
+                val (presets, missing) = comet.buildAll()
+                removeExisting("comet.elfhosted.com")
+                val done = presets.map { p ->
+                    val name = "Comet" + (p.debrid?.let { " · ${it.short}" } ?: "")
+                    runCatching {
+                        repo.install(p.url, name)
+                        val base = client.baseUrl(p.url)
+                        val probe = runCatching { client.getJson(name, client.resourceUrl(base, "stream", "movie", "tt0133093")) }.getOrNull()
+                        val warning = probe?.optJSONArray("streams")?.let { arr ->
+                            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                                .firstOrNull { it.optString("name").contains("⚠") }
+                                ?.let { it.optString("description").ifBlank { it.optString("title") } }
+                        }
+                        if (warning != null) "⚠ $name instalado, pero avisa: $warning" else "✔ $name"
+                    }.getOrElse { "✘ $name: ${it.toUserMessage()}" }
                 }
-                Triple(preset, manifest, warning)
-            }.onSuccess { (p, m, warning) ->
-                onResult(
-                    when {
-                        warning != null -> "Comet instalado, pero avisa: $warning"
-                        p.debrid == null -> "${m.name} instalado (latino primero) sin debrid: configura Real-Debrid o TorBox para reproducir"
-                        else -> "${m.name} configurado: latino primero, máx. tamaño aplicado, con ${p.debrid}"
-                    }
-                )
-            }.onFailure { onResult(it.toUserMessage()) }
+                done + missing.map { "Sin clave de $it: añádela en Servicios para su instancia" }
+            }.onSuccess { onResult(it.joinToString("\n")) }
+                .onFailure { onResult(it.toUserMessage()) }
             _busy.value = false
         }
+    }
+
+    /** Quita instancias anteriores del mismo addon para no duplicar. */
+    private suspend fun removeExisting(host: String) {
+        repo.installedNow().filter { it.transportUrl.contains(host) }.forEach { repo.remove(it.transportUrl) }
     }
 
     fun remove(a: AddonEntity) { viewModelScope.launch { repo.remove(a.transportUrl) } }
