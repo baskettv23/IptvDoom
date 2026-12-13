@@ -94,6 +94,10 @@ data class MetaDetail(
     val runtime: String?,
     val videos: List<MetaVideo>,
     val sourceName: String,
+    /** Series: estado en TMDb ("Returning Series", "Ended"…). */
+    val status: String? = null,
+    val nextEpisode: MetaVideo? = null,
+    val lastEpisode: MetaVideo? = null,
 )
 
 /** Cómo se obtiene el vídeo. */

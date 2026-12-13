@@ -185,7 +185,17 @@ class TmdbContentSource(private val tmdb: TmdbProvider) : ContentSource {
             runtime = runtime.takeIf { it > 0 }?.let { "$it min" },
             videos = videos,
             sourceName = name,
+            status = d.optString("status").takeIf { kind == "tv" && it.isNotBlank() },
+            nextEpisode = scheduled(d.optJSONObject("next_episode_to_air"), baseId),
+            lastEpisode = scheduled(d.optJSONObject("last_episode_to_air"), baseId),
         )
+    }
+
+    private fun scheduled(o: JSONObject?, baseId: String): MetaVideo? {
+        o ?: return null
+        val s = o.optInt("season_number", -1); val e = o.optInt("episode_number", -1)
+        if (s < 0 || e < 0) return null
+        return MetaVideo("$baseId:$s:$e", o.optString("name"), s, e, o.optString("air_date").takeIf { it.isNotBlank() }, null, null)
     }
 
     /** Episodios de todas las temporadas (en paralelo), con ids "tt…:T:E". */

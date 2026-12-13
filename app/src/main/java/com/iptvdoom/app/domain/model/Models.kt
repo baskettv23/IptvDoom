@@ -69,6 +69,8 @@ data class Episode(
     val image: String?,
     val plot: String?,
     val durationSecs: Long?,
+    /** Fecha de emisión "aaaa-mm-dd" (si el proveedor la da). */
+    val airDate: String? = null,
 )
 
 /** Grupo/categoría con número de elementos. */

@@ -61,6 +61,9 @@ import com.iptvdoom.app.domain.integrations.StreamTarget
 import com.iptvdoom.app.domain.integrations.TrackedItem
 import com.iptvdoom.app.domain.model.PlaybackRequest
 import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.components.EpisodeAirDate
+import com.iptvdoom.app.ui.components.NextEpisodeBanner
+import com.iptvdoom.app.util.AirDates
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.tvFocus
 import com.iptvdoom.app.util.toUserMessage
@@ -223,6 +226,15 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         Text(m?.name ?: vm.id, style = MaterialTheme.typography.headlineMedium)
                         val facts = listOfNotNull(m?.releaseInfo, m?.runtime, m?.rating?.let { "★ $it" }, m?.genres?.takeIf { it.isNotEmpty() }?.joinToString())
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary)
+                        if (m != null && vm.type != "movie") {
+                            // Próximo episodio: el de TMDb o el primero con fecha futura del addon
+                            val next = m.nextEpisode ?: m.videos.filter { AirDates.isFuture(it.released) }.minByOrNull { it.released.orEmpty() }
+                            val last = m.lastEpisode ?: m.videos.filter { it.released != null && !AirDates.isFuture(it.released) }.maxByOrNull { it.released.orEmpty() }
+                            if (next != null || m.status != null || last != null) NextEpisodeBanner(
+                                m.status, next?.season, next?.episode, next?.title?.takeIf { it.isNotBlank() }, next?.released,
+                                last?.season, last?.episode, last?.released,
+                            )
+                        }
                         m?.description?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis) }
                         m?.let { Text("Ficha: ${it.sourceName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         metaError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -256,6 +268,7 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(v.title.ifBlank { "Episodio ${v.episode}" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             v.overview?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            EpisodeAirDate(v.released)
                         }
                     }
                     if (sel) StreamsBlock(streams, vm, main, context)

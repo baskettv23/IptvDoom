@@ -130,6 +130,8 @@ class XtreamApi @Inject constructor(private val http: HttpSource) {
                     image = info?.optString("movie_image")?.takeIf { it.isNotBlank() },
                     plot = info?.optString("plot")?.takeIf { it.isNotBlank() },
                     durationSecs = info?.optLong("duration_secs")?.takeIf { it > 0 },
+                    airDate = (info?.optString("air_date")?.takeIf { it.isNotBlank() }
+                        ?: info?.optString("releasedate")?.takeIf { it.isNotBlank() })?.take(10),
                 )
             }
         }

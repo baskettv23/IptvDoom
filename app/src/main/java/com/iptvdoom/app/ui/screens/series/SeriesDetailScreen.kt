@@ -52,6 +52,13 @@ import com.iptvdoom.app.domain.model.Channel
 import com.iptvdoom.app.domain.model.Episode
 import com.iptvdoom.app.domain.usecase.BuildPlaybackRequestUseCase
 import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.components.EpisodeAirDate
+import com.iptvdoom.app.ui.components.NextEpisodeBanner
+import com.iptvdoom.app.ui.components.ArrivalColor
+import com.iptvdoom.app.data.integrations.tmdb.SeriesSchedule
+import com.iptvdoom.app.data.integrations.tmdb.SeriesScheduleRepository
+import com.iptvdoom.app.util.AirDates
+import androidx.compose.ui.text.font.FontWeight
 import com.iptvdoom.app.ui.screens.discover.ListStreamsDialog
 import com.iptvdoom.app.ui.screens.discover.ListStreamsViewModel
 import com.iptvdoom.app.ui.screens.discover.ListTitleQuery
@@ -72,7 +79,10 @@ import javax.inject.Inject
 sealed interface SeriesState {
     data object Loading : SeriesState
     data class Error(val message: String) : SeriesState
-    data class Loaded(val series: Channel, val episodes: List<Episode>, val meta: MediaMetadata? = null) : SeriesState
+    data class Loaded(
+        val series: Channel, val episodes: List<Episode>, val meta: MediaMetadata? = null,
+        val schedule: SeriesSchedule? = null,
+    ) : SeriesState
 }
 
 @HiltViewModel
@@ -82,6 +92,7 @@ class SeriesViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val xtream: XtreamApi,
     private val metadata: MetadataRepository,
+    private val schedules: SeriesScheduleRepository,
     val buildRequest: BuildPlaybackRequestUseCase,
 ) : ViewModel() {
     private val key: String = savedState["key"] ?: ""
@@ -101,8 +112,14 @@ class SeriesViewModel @Inject constructor(
                 // Ficha opcional (TMDb/OMDb): sinopsis, póster e ids para Trakt
                 val meta = runCatching { metadata.forItem(s.key, s.name, MediaKind.SERIES) }.getOrNull()
                 SeriesState.Loaded(s, eps, meta)
-            }.onSuccess { _state.value = it }
-                .onFailure { _state.value = SeriesState.Error(it.toUserMessage()) }
+            }.onSuccess { loaded ->
+                _state.value = loaded
+                // Fechas de emisión y próximo episodio (TMDb), sin retrasar la lista
+                val tmdbId = loaded.meta?.tmdbId ?: return@onSuccess
+                runCatching { schedules.schedule(tmdbId, loaded.episodes.map { it.season }.toSet()) }.getOrNull()?.let { sch ->
+                    (_state.value as? SeriesState.Loaded)?.let { _state.value = it.copy(schedule = sch) }
+                }
+            }.onFailure { _state.value = SeriesState.Error(it.toUserMessage()) }
         }
     }
 }
@@ -139,6 +156,12 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         (s.meta?.rating?.let { "%.1f".format(it) } ?: s.series.rating)?.let {
                             Text("★ $it" + (s.meta?.genres?.let { g -> "  ·  $g" } ?: ""), color = MaterialTheme.colorScheme.secondary)
                         }
+                        s.schedule?.let { sch ->
+                            NextEpisodeBanner(
+                                sch.status, sch.nextEpisode?.season, sch.nextEpisode?.episode, sch.nextEpisode?.name, sch.nextEpisode?.airDate,
+                                sch.lastEpisode?.season, sch.lastEpisode?.episode, sch.lastEpisode?.airDate,
+                            )
+                        }
                         (s.meta?.overview ?: s.series.plot)?.let {
                             Text(it, maxLines = 5, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -164,6 +187,7 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                     items(s.episodes.filter { it.season == season }, key = { it.id }) { ep ->
                         EpisodeRow(
                             ep,
+                            airDate = ep.airDate ?: s.schedule?.airDate(ep.season, ep.number),
                             onClick = { main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) },
                             onAddons = {
                                 streamsVm.load(
@@ -176,6 +200,28 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                             },
                         )
                     }
+                    // Episodios que aún no han salido (o no están en tu lista) con su fecha de llegada
+                    val have = s.episodes.filter { it.season == season }.map { it.number }.toSet()
+                    val upcoming = s.schedule?.episodes.orEmpty()
+                        .filter { it.season == season && it.episode !in have && AirDates.isFuture(it.airDate) }
+                        .sortedBy { it.episode }
+                    if (upcoming.isNotEmpty()) item {
+                        Text("Próximamente", style = MaterialTheme.typography.titleLarge, color = ArrivalColor,
+                            modifier = Modifier.padding(top = 10.dp))
+                    }
+                    items(upcoming, key = { "up${it.season}x${it.episode}" }) { up ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${up.episode}", Modifier.width(40.dp), color = ArrivalColor, fontWeight = FontWeight.Bold)
+                            Column(Modifier.weight(1f)) {
+                                Text(up.name ?: "Episodio ${up.episode}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                EpisodeAirDate(up.airDate)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -183,7 +229,7 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun EpisodeRow(ep: Episode, onClick: () -> Unit, onAddons: () -> Unit) {
+private fun EpisodeRow(ep: Episode, airDate: String?, onClick: () -> Unit, onAddons: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().tvFocus(shape, 1.02f).clip(shape)
@@ -198,6 +244,7 @@ private fun EpisodeRow(ep: Episode, onClick: () -> Unit, onAddons: () -> Unit) {
             Text("${ep.number}. ${ep.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ep.durationSecs?.let { Text(formatDuration(it * 1000), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             ep.plot?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            EpisodeAirDate(airDate)
         }
         // Buscar este episodio en Torrentio y Comet
         TorrentioCometButton(onAddons)
