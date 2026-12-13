@@ -43,8 +43,9 @@ fun qrBitmap(text: String, size: Int = 512): ImageBitmap {
 }
 
 /**
- * Muestra el QR para enviar listas, cuentas, addons y claves desde el móvil.
- * El receptor se enciende al abrir el diálogo y se apaga al cerrarlo.
+ * Lado TV: "Recibir del móvil". Mientras está abierto, el móvil con IptvDoom
+ * encuentra esta TV solo y le envía toda la configuración. El QR queda como
+ * alternativa (formulario web) si el móvil no tiene la app.
  */
 @Composable
 fun QrTransferDialog(manager: TransferManager, onDismiss: () -> Unit) {
@@ -53,31 +54,51 @@ fun QrTransferDialog(manager: TransferManager, onDismiss: () -> Unit) {
         onDispose { manager.stop() }
     }
     val state by manager.state.collectAsState()
-    val qr = remember(state.url) { state.url?.let { qrBitmap(it) } }
+    val qr = remember(state.url) { state.url?.let { qrBitmap(it, 384) } }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Pasar listas con QR") },
+        onDismissRequest = { if (!state.importing) onDismiss() },
+        title = { Text(if (state.importing) "Recibiendo del móvil…" else "Recibir del móvil") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (qr != null) {
-                    Text("1. Conecta el móvil a la misma Wi-Fi que esta TV.\n2. Escanea el QR con la cámara.\n3. Rellena el formulario y pulsa «Enviar a la TV».")
-                    Image(
-                        qr, "Código QR",
-                        Modifier.padding(12.dp).size(240.dp).background(Color.White, RoundedCornerShape(8.dp)).padding(6.dp),
+                if (state.running && !state.importing && state.received.isEmpty()) {
+                    Text(
+                        "En el móvil abre IptvDoom › Ajustes › «Enviar todo a la TV» y toca esta TV.\n" +
+                            "Se pasan listas, cuentas, guía, claves, addons, plugins de Nuvio y ajustes. No hay que escribir nada.",
+                        style = MaterialTheme.typography.titleMedium,
                     )
-                    Text("O escribe en el navegador del móvil:", style = MaterialTheme.typography.bodyMedium)
-                    Text(state.url.orEmpty(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Si no aparece, escribe en el móvil: ${state.address}  ·  código ${state.code?.uppercase()}",
+                        Modifier.padding(top = 10.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (state.importing) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
+                    Text(state.progress.orEmpty())
                 }
                 if (state.received.isNotEmpty()) {
-                    Text("Recibido:", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                    Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
                         state.received.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
+                if (qr != null && !state.importing && state.received.isEmpty()) {
+                    Text(
+                        "¿El móvil no tiene IptvDoom? Escanea este QR con la cámara para un formulario web:",
+                        Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Image(
+                        qr, "Código QR",
+                        Modifier.padding(8.dp).size(150.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(4.dp),
+                    )
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.tvFocus()) { Text("Cerrar") } },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !state.importing, modifier = Modifier.tvFocus()) {
+                Text(if (state.received.isNotEmpty()) "Listo" else "Cerrar")
+            }
+        },
     )
 }

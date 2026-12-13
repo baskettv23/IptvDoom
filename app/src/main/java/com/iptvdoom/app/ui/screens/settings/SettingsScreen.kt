@@ -52,6 +52,8 @@ import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.PinDialog
 import com.iptvdoom.app.ui.components.QrTransferDialog
+import com.iptvdoom.app.ui.components.SendToTvDialog
+import com.iptvdoom.app.data.transfer.TransferSender
 import com.iptvdoom.app.data.transfer.TransferManager
 import com.iptvdoom.app.ui.components.tvFocus
 import com.iptvdoom.app.util.toUserMessage
@@ -80,6 +82,7 @@ class SettingsViewModel @Inject constructor(
     private val parental: ParentalRepository,
     private val channels: ChannelRepository,
     val transfer: TransferManager,
+    val sender: TransferSender,
 ) : ViewModel() {
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -134,6 +137,7 @@ fun SettingsScreen(main: MainViewModel) {
     var pinRemove by remember { mutableStateOf(false) }
     var legal by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
+    var showSend by remember { mutableStateOf(false) }
 
     @Suppress("UNCHECKED_CAST")
     fun <T> ask(title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
@@ -145,9 +149,12 @@ fun SettingsScreen(main: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item { Text("Ajustes", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp)) }
 
-        item { Section("Pasar desde el móvil") }
+        item { Section("Pasar a otra TV") }
         item {
-            Pref("Pasar listas con QR", "Escanea con el móvil y envía listas M3U, Xtream, addons y claves a esta TV") { showQr = true }
+            Pref("Enviar todo a la TV (desde el móvil)", "Pasa listas, cuentas, claves, addons, plugins y ajustes a una TV de tu Wi-Fi con un toque") { showSend = true }
+        }
+        item {
+            Pref("Recibir del móvil (en la TV)", "Abre esto en la TV y envía desde el móvil. Sin escribir nada") { showQr = true }
         }
 
         item { Section("Apariencia") }
@@ -345,6 +352,7 @@ fun SettingsScreen(main: MainViewModel) {
     }
 
     if (showQr) QrTransferDialog(vm.transfer) { showQr = false }
+    if (showSend) SendToTvDialog(vm.sender) { showSend = false }
 
     if (legal) {
         AlertDialog(

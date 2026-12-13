@@ -2,6 +2,9 @@ package com.iptvdoom.app.data.transfer
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import com.iptvdoom.app.data.integrations.IntegrationsRepository
 import com.iptvdoom.app.data.integrations.nuvio.NuvioRepository
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
@@ -14,6 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.net.Inet4Address
@@ -25,7 +32,12 @@ import javax.inject.Singleton
 data class TransferState(
     val running: Boolean = false,
     val url: String? = null,
+    /** Dirección y código para escribirlos a mano en el móvil si no aparece la TV. */
+    val address: String? = null,
+    val code: String? = null,
     val received: List<String> = emptyList(),
+    val importing: Boolean = false,
+    val progress: String? = null,
     val error: String? = null,
 )
 
@@ -36,6 +48,8 @@ data class TransferState(
  * se añade directamente en la TV. El servidor solo está activo mientras el
  * QR está en pantalla y exige un código aleatorio en la URL.
  */
+const val SERVICE_TYPE = "_iptvdoom._tcp."
+
 @Singleton
 class TransferManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -43,7 +57,10 @@ class TransferManager @Inject constructor(
     private val addons: AddonRepository,
     private val integrations: IntegrationsRepository,
     private val nuvio: NuvioRepository,
+    private val backup: BackupManager,
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var nsdListener: NsdManager.RegistrationListener? = null
     private val _state = MutableStateFlow(TransferState())
     val state: StateFlow<TransferState> = _state.asStateFlow()
 
@@ -62,7 +79,10 @@ class TransferManager @Inject constructor(
                 val s = Server(port, token)
                 s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true)
                 server = s
-                _state.value = TransferState(running = true, url = "http://$ip:$port/?t=$token")
+                _state.value = TransferState(
+                    running = true, url = "http://$ip:$port/?t=$token", address = "$ip:$port", code = token,
+                )
+                advertise(port, token)
                 return
             } catch (e: IOException) {
                 // puerto ocupado: probar el siguiente
@@ -71,10 +91,41 @@ class TransferManager @Inject constructor(
         _state.value = TransferState(error = "No se pudo abrir el receptor (puertos ocupados).")
     }
 
+    /** Anuncia la TV en la red (mDNS) para que el móvil la encuentre solo. */
+    private fun advertise(port: Int, token: String) {
+        val nsd = context.getSystemService(NsdManager::class.java) ?: return
+        val info = NsdServiceInfo().apply {
+            serviceName = "IptvDoom ${Build.MODEL}"
+            serviceType = SERVICE_TYPE
+            setPort(port)
+            setAttribute("t", token)
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(i: NsdServiceInfo) {}
+            override fun onRegistrationFailed(i: NsdServiceInfo, code: Int) {}
+            override fun onServiceUnregistered(i: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(i: NsdServiceInfo, code: Int) {}
+        }
+        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener); nsdListener = listener }
+    }
+
     fun stop() {
+        nsdListener?.let { l -> runCatching { context.getSystemService(NsdManager::class.java)?.unregisterService(l) } }
+        nsdListener = null
         server?.stop()
         server = null
         _state.value = TransferState()
+    }
+
+    private fun startImport(json: org.json.JSONObject) {
+        val from = json.optString("from").ifBlank { "el móvil" }
+        _state.update { it.copy(importing = true, progress = "Recibido de $from. Importando…", received = it.received + "📥 Copia recibida de $from") }
+        scope.launch {
+            val results = runCatching {
+                backup.import(json) { line -> _state.update { it.copy(progress = line) } }
+            }.getOrElse { listOf("✘ ${it.toUserMessage()}") }
+            _state.update { it.copy(importing = false, progress = "Listo", received = it.received + results) }
+        }
     }
 
     /** IPv4 de la red activa (Wi-Fi o Ethernet). */
@@ -127,11 +178,27 @@ class TransferManager @Inject constructor(
         override fun serve(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
             val params = HashMap<String, String>()
             if (session.method == NanoHTTPD.Method.POST) {
-                runCatching { session.parseBody(HashMap()) }
+                // El cuerpo JSON (no formulario) queda en "postData"
+                val files = HashMap<String, String>()
+                runCatching { session.parseBody(files) }
+                files["postData"]?.let { params["postData"] = it }
             }
             session.parameters.forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it } }
             if (params["t"] != token) {
                 return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.FORBIDDEN, NanoHTTPD.MIME_HTML, page("Código no válido. Vuelve a escanear el QR de la TV.", null))
+            }
+            if (session.method == NanoHTTPD.Method.POST && session.uri == "/import") {
+                // Copia completa desde IptvDoom del móvil: se responde ya y se importa en segundo plano
+                val body = params["postData"] ?: return NanoHTTPD.newFixedLengthResponse(
+                    NanoHTTPD.Response.Status.BAD_REQUEST, "text/plain", "Sin datos",
+                )
+                val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                    ?: return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.BAD_REQUEST, "text/plain", "Datos no válidos")
+                if (_state.value.importing) {
+                    return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.CONFLICT, "text/plain", "La TV ya está importando")
+                }
+                startImport(json)
+                return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "text/plain", "OK")
             }
             if (session.method == NanoHTTPD.Method.POST) {
                 // El hilo del servidor espera a que termine la importación

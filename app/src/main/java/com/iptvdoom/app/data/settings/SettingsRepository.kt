@@ -182,6 +182,36 @@ class SettingsRepository @Inject constructor(
 
     suspend fun current(): AppSettings = settings.first()
 
+    /** Claves que no se copian a otro equipo (PIN, lista activa y protección). */
+    private val notTransferable = setOf("active_playlist", "pin_hash", "protect_settings", "hide_locked")
+
+    /** Todos los ajustes como JSON con su tipo, para pasarlos a otro equipo. */
+    suspend fun exportRaw(): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        context.dataStore.data.first().asMap().forEach { (k, v) ->
+            if (k.name in notTransferable) return@forEach
+            val type = when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; is String -> "s"; else -> null }
+            if (type != null) out.put(k.name, org.json.JSONObject().put("t", type).put("v", v))
+        }
+        return out
+    }
+
+    suspend fun importRaw(json: org.json.JSONObject) {
+        context.dataStore.edit { p ->
+            json.keys().forEach { name ->
+                if (name in notTransferable) return@forEach
+                val o = json.optJSONObject(name) ?: return@forEach
+                when (o.optString("t")) {
+                    "b" -> p[booleanPreferencesKey(name)] = o.optBoolean("v")
+                    "i" -> p[intPreferencesKey(name)] = o.optInt("v")
+                    "l" -> p[longPreferencesKey(name)] = o.optLong("v")
+                    "f" -> p[androidx.datastore.preferences.core.floatPreferencesKey(name)] = o.optDouble("v").toFloat()
+                    "s" -> p[stringPreferencesKey(name)] = o.optString("v")
+                }
+            }
+        }
+    }
+
     private inline fun <reified E : Enum<E>> enumOr(value: String?, default: E): E =
         value?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
 

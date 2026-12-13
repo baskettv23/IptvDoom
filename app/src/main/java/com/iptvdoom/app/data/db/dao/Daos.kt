@@ -276,6 +276,9 @@ interface NuvioDao {
     @Query("SELECT * FROM nuvio_plugins ORDER BY repoUrl, name")
     fun observePlugins(): Flow<List<NuvioPluginEntity>>
 
+    @Query("SELECT * FROM nuvio_plugins ORDER BY repoUrl, name")
+    suspend fun allPlugins(): List<NuvioPluginEntity>
+
     @Query("SELECT * FROM nuvio_plugins WHERE enabled = 1 ORDER BY repoUrl, name")
     suspend fun enabledPlugins(): List<NuvioPluginEntity>
 
