@@ -103,7 +103,9 @@ fun MovieBackdrop(intervalMs: Long = 15_000) {
             }
         }
         // Velo: más oscuro a la izquierda (menú y categorías) y abajo
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.55f), bg.copy(alpha = 0.80f)))))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(bg.copy(alpha = 0.65f), Color.Transparent))))
+        // Velo negro (no del color del tema) para que el texto blanco siempre se lea
+        val veil = Color.Black
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(veil.copy(alpha = 0.62f), veil.copy(alpha = 0.82f)))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(veil.copy(alpha = 0.70f), veil.copy(alpha = 0.15f)))))
     }
 }

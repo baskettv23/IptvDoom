@@ -209,6 +209,8 @@ fun AppRoot(vm: MainViewModel) {
 
             Scaffold(
                 containerColor = if (backdrop) Color.Transparent else MaterialTheme.colorScheme.background,
+                // Con fondo transparente el color de texto por defecto sería negro: forzar el claro del tema
+                contentColor = if (backdrop) Color.White else MaterialTheme.colorScheme.onBackground,
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
                     if (!wide) NavigationBar {
