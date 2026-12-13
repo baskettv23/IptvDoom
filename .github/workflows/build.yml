@@ -46,8 +46,13 @@ jobs:
             echo "Usando la clave estable del repositorio (keystore/)"
           fi
 
-      - name: Compilar APK debug y release
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      # Por separado: si van juntas, las dos variantes escriben a la vez el
+      # esquema de Room y KSP falla con "Empty schema file".
+      - name: Compilar APK debug
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Compilar APK release
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Preparar archivos
         run: |
