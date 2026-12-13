@@ -13,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import com.iptvdoom.app.ui.screens.sagas.SagaDetailScreen
+import com.iptvdoom.app.ui.screens.sagas.SagasScreen
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Widgets
@@ -138,6 +141,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     LIVE("live", "En vivo", Icons.Default.LiveTv, 0xFFFF5252),
     MOVIES("movies", "Películas", Icons.Default.Movie, 0xFFFFB300),
     SERIES("series", "Series", Icons.Default.Theaters, 0xFF7C4DFF),
+    SAGAS("sagas", "Sagas", Icons.Default.CollectionsBookmark, 0xFFFF9100),
     GUIDE("guide", "Guía", Icons.Default.ViewTimeline, 0xFF00E5FF),
     FAVORITES("favorites", "Favoritos", Icons.Default.Favorite, 0xFFFF4081),
     SEARCH("search", "Buscar", Icons.Default.Search, 0xFF69F0AE),
@@ -152,7 +156,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     MORE("more", "Más", Icons.Default.Menu, 0xFFCFD8DC),
 }
 
-private val railDests = Dest.entries.filter { it != Dest.MORE }
+private val railDests = Dest.entries.filter { it != Dest.MORE && it != Dest.RECORDINGS }
 private val bottomDests = listOf(Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.GUIDE, Dest.MORE)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -245,6 +249,16 @@ fun AppRoot(vm: MainViewModel) {
                             composable(Dest.MOVIES.route) { BrowseScreen(ContentType.MOVIE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
                             composable(Dest.SERIES.route) { BrowseScreen(ContentType.SERIES, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
                             composable(Dest.GUIDE.route) { GuideScreen(vm) }
+                            composable(Dest.SAGAS.route) { SagasScreen(onOpen = { saga -> nav.navigate("sagaDetail/${saga.id}") }) }
+                            composable(
+                                "sagaDetail/{id}",
+                                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                            ) {
+                                SagaDetailScreen(
+                                    vm, onBack = { nav.popBackStack() },
+                                    onOpenTmdb = { tmdbId -> nav.navigate("addonDetail/movie/${android.net.Uri.encode("tmdb:$tmdbId")}") },
+                                )
+                            }
                             composable(Dest.FAVORITES.route) { FavoritesScreen(vm) }
                             composable(Dest.SEARCH.route) { SearchScreen(vm) }
                             composable(Dest.RECORDINGS.route) { RecordingsScreen(vm) }

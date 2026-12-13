@@ -397,8 +397,8 @@ private fun ControlsOverlay(
             CtrlButton(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorito", onFavorite,
                 tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White)
             if (isLive) {
-                CtrlButton(Icons.Default.FiberManualRecord, if (isRecording) "Detener grabación" else "Grabar", onRecord,
-                    tint = if (isRecording) Color.Red else Color.White)
+                // Grabaciones quitadas del menú: solo se muestra para detener una grabación en curso
+                if (isRecording) CtrlButton(Icons.Default.FiberManualRecord, "Detener grabación", onRecord, tint = Color.Red)
                 CtrlButton(Icons.AutoMirrored.Filled.List, "Canales", { onSheet(Sheet.CHANNELS) })
             }
             CtrlButton(Icons.Default.Audiotrack, "Audio", { onSheet(Sheet.AUDIO) })

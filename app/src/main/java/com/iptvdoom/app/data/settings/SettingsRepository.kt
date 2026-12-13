@@ -92,6 +92,8 @@ data class AppSettings(
     val pinHash: String? = null,
     val protectSettings: Boolean = false,
     val hideLockedGroups: Boolean = false,
+    /** Con PIN: bloquea solas las categorías y canales de adultos. */
+    val blockAdult: Boolean = true,
     // Streams de addons
     val streamLanguage: StreamLanguage = StreamLanguage.LATINO,
     /** Tamaño máximo para streams 4K en GB (0 = sin límite). */
@@ -138,6 +140,7 @@ class SettingsRepository @Inject constructor(
         val pinHash = stringPreferencesKey("pin_hash")
         val protectSettings = booleanPreferencesKey("protect_settings")
         val hideLocked = booleanPreferencesKey("hide_locked")
+        val blockAdult = booleanPreferencesKey("block_adult")
         val streamLang = stringPreferencesKey("stream_lang")
         val max4k = intPreferencesKey("max_4k_gb")
         val hideOversized = booleanPreferencesKey("hide_oversized")
@@ -173,6 +176,7 @@ class SettingsRepository @Inject constructor(
             pinHash = p[K.pinHash],
             protectSettings = p[K.protectSettings] ?: d.protectSettings,
             hideLockedGroups = p[K.hideLocked] ?: d.hideLockedGroups,
+            blockAdult = p[K.blockAdult] ?: d.blockAdult,
             streamLanguage = enumOr(p[K.streamLang], d.streamLanguage),
             max4kSizeGb = p[K.max4k] ?: d.max4kSizeGb,
             hideOversized = p[K.hideOversized] ?: d.hideOversized,
@@ -183,7 +187,7 @@ class SettingsRepository @Inject constructor(
     suspend fun current(): AppSettings = settings.first()
 
     /** Claves que no se copian a otro equipo (PIN, lista activa y protección). */
-    private val notTransferable = setOf("active_playlist", "pin_hash", "protect_settings", "hide_locked")
+    private val notTransferable = setOf("active_playlist", "pin_hash", "protect_settings", "hide_locked", "block_adult")
 
     /** Todos los ajustes como JSON con su tipo, para pasarlos a otro equipo. */
     suspend fun exportRaw(): org.json.JSONObject {
@@ -247,6 +251,7 @@ class SettingsRepository @Inject constructor(
     }
     suspend fun setProtectSettings(v: Boolean) = context.dataStore.edit { it[K.protectSettings] = v }
     suspend fun setHideLocked(v: Boolean) = context.dataStore.edit { it[K.hideLocked] = v }
+    suspend fun setBlockAdult(v: Boolean) = context.dataStore.edit { it[K.blockAdult] = v }
     suspend fun setStreamLanguage(l: StreamLanguage) = context.dataStore.edit { it[K.streamLang] = l.name }
     suspend fun setMax4kSize(gb: Int) = context.dataStore.edit { it[K.max4k] = gb }
     suspend fun setHideOversized(v: Boolean) = context.dataStore.edit { it[K.hideOversized] = v }

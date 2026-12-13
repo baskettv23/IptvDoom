@@ -25,7 +25,7 @@ import com.iptvdoom.app.ui.navigation.Dest
 /** Menú "Más" del teléfono con los destinos que no caben en la barra inferior. */
 @Composable
 fun MoreScreen(onOpen: (Dest) -> Unit, onUpdate: () -> Unit) {
-    val dests = listOf(Dest.FAVORITES, Dest.SEARCH, Dest.DISCOVER, Dest.ADDONS, Dest.PLUGINS, Dest.CLOUD, Dest.RECORDINGS, Dest.PLAYLISTS, Dest.SERVICES, Dest.SETTINGS)
+    val dests = listOf(Dest.SAGAS, Dest.FAVORITES, Dest.SEARCH, Dest.DISCOVER, Dest.ADDONS, Dest.PLUGINS, Dest.CLOUD, Dest.PLAYLISTS, Dest.SERVICES, Dest.SETTINGS)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineMedium)
         dests.forEach { d ->

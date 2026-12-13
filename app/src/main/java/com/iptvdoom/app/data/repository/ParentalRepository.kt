@@ -14,8 +14,12 @@ import javax.inject.Singleton
 class ParentalRepository @Inject constructor(
     private val settings: SettingsRepository,
 ) {
-    @Volatile var unlockedThisSession: Boolean = false
-        private set
+    private val _unlocked = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Cambia al desbloquear/bloquear: las listas se refrescan solas. */
+    val unlocked: kotlinx.coroutines.flow.StateFlow<Boolean> = _unlocked
+    var unlockedThisSession: Boolean
+        get() = _unlocked.value
+        private set(v) { _unlocked.value = v }
 
     suspend fun setPin(pin: String) {
         require(pin.length in 4..8 && pin.all { it.isDigit() }) { "El PIN debe tener de 4 a 8 dígitos." }

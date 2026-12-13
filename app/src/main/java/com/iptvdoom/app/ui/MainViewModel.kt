@@ -1,5 +1,7 @@
 package com.iptvdoom.app.ui
 
+import com.iptvdoom.app.domain.model.AdultFilter
+
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -94,7 +96,7 @@ class MainViewModel @Inject constructor(
 
     fun open(channel: Channel) {
         viewModelScope.launch {
-            withParentalCheck(channel.playlistId, channel.group) {
+            withParentalCheck(channel.playlistId, channel.group, channel.name) {
                 if (channel.type == ContentType.SERIES && channel.seriesId != null) {
                     _events.trySend(UiEvent.OpenSeries(channel.key))
                 } else if (channel.type == ContentType.MOVIE) {
@@ -109,18 +111,27 @@ class MainViewModel @Inject constructor(
 
     fun play(request: PlaybackRequest) {
         viewModelScope.launch {
-            withParentalCheck(request.playlistId, request.group) {
+            withParentalCheck(request.playlistId, request.group, request.title) {
                 player.play(request)
                 _events.trySend(UiEvent.OpenPlayer)
             }
         }
     }
 
-    private suspend fun withParentalCheck(playlistId: Long, group: String?, action: () -> Unit) {
+    private suspend fun withParentalCheck(playlistId: Long, group: String?, name: String?, action: () -> Unit) {
         val s = settingsRepo.current()
+        val adult = s.blockAdult && (AdultFilter.isAdult(group) || AdultFilter.isAdult(name))
         val locked = s.parentalEnabled && !parental.unlockedThisSession &&
-            group != null && channels.isGroupLocked(playlistId, group)
+            (adult || (group != null && channels.isGroupLocked(playlistId, group)))
         if (locked) _pinRequest.value = action else action()
+    }
+
+    /** Pide el PIN (si hay control parental y no se desbloqueó) antes de [action]. */
+    fun requirePin(action: () -> Unit) {
+        viewModelScope.launch {
+            val s = settingsRepo.current()
+            if (s.parentalEnabled && !parental.unlockedThisSession) _pinRequest.value = action else action()
+        }
     }
 
     suspend fun verifyPin(pin: String) = parental.verify(pin)

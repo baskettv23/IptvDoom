@@ -106,6 +106,8 @@ class SettingsViewModel @Inject constructor(
     fun removePin() { viewModelScope.launch { parental.removePin() } }
     suspend fun verify(pin: String) = parental.verify(pin)
     fun isUnlocked() = parental.unlockedThisSession
+    val unlockedFlow = parental.unlocked
+    fun lockNow() = parental.lock()
     fun clearHistory(onDone: () -> Unit) { viewModelScope.launch { channels.clearHistory(); onDone() } }
 }
 
@@ -135,6 +137,7 @@ fun SettingsScreen(main: MainViewModel) {
     var textEdit by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
     var pinSetup by remember { mutableStateOf(false) }
     var pinRemove by remember { mutableStateOf(false) }
+    var pinUnlock by remember { mutableStateOf(false) }
     var legal by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
@@ -261,12 +264,29 @@ fun SettingsScreen(main: MainViewModel) {
 
         item { Section("Control parental") }
         item {
-            Pref(if (s.parentalEnabled) "Cambiar PIN" else "Crear PIN", "Bloquea categorías con pulsación larga sobre ellas") { pinSetup = true }
+            Pref(
+                if (s.parentalEnabled) "Cambiar PIN" else "Crear PIN",
+                if (s.parentalEnabled) "Bloquea más categorías con pulsación larga sobre ellas"
+                else "Crea un PIN para bloquear los canales y categorías de adultos",
+            ) { pinSetup = true }
+        }
+        item {
+            Toggle(
+                "Bloquear contenido de adultos",
+                "Detecta solas las categorías y canales XXX / Adultos / +18 y pide el PIN" +
+                    if (!s.parentalEnabled) " (crea un PIN para activarlo)" else "",
+                s.blockAdult,
+            ) { v -> vm.update { setBlockAdult(v) } }
         }
         if (s.parentalEnabled) {
             item { Pref("Quitar PIN", "Desactiva el control parental") { pinRemove = true } }
             item { Toggle("Proteger los ajustes", "Pedir el PIN para entrar aquí", s.protectSettings) { v -> vm.update { setProtectSettings(v) } } }
             item { Toggle("Ocultar categorías bloqueadas", "No mostrarlas hasta introducir el PIN", s.hideLockedGroups) { v -> vm.update { setHideLocked(v) } } }
+            item {
+                val unlockedNow by vm.unlockedFlow.collectAsState()
+                if (unlockedNow) Pref("Volver a bloquear", "Desbloqueado en esta sesión: el contenido bloqueado está visible") { vm.lockNow() }
+                else Pref("Desbloquear con el PIN", "Muestra el contenido bloqueado hasta cerrar la app") { pinUnlock = true }
+            }
         }
 
         item { Section("Datos") }
@@ -342,6 +362,13 @@ fun SettingsScreen(main: MainViewModel) {
         )
     }
 
+    if (pinUnlock) {
+        PinDialog(
+            onDismiss = { pinUnlock = false },
+            verify = { vm.verify(it) },
+            onSuccess = { pinUnlock = false; main.message("Desbloqueado hasta cerrar la app") },
+        )
+    }
     if (pinRemove) {
         PinDialog(
             title = "Confirma el PIN actual",

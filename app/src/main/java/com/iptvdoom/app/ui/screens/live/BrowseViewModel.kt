@@ -1,5 +1,7 @@
 package com.iptvdoom.app.ui.screens.live
 
+import com.iptvdoom.app.domain.model.AdultFilter
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iptvdoom.app.data.repository.ChannelRepository
@@ -63,10 +65,13 @@ class BrowseViewModel @Inject constructor(
         channels.favoriteKeys().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     /** Grupos con su estado de bloqueo; se ocultan los bloqueados si así se configuró. */
-    val groups: StateFlow<List<Group>?> = combine(playlistId, type, settings) { pid, t, s -> Triple(pid, t, s) }
+    val groups: StateFlow<List<Group>?> = combine(playlistId, type, settings, parental.unlocked) { pid, t, s, _ -> Triple(pid, t, s) }
         .flatMapLatest { (pid, t, s) ->
             combine(channels.groups(pid, t), channels.lockedGroups()) { rows, locked ->
-                rows.map { Group(it.groupTitle, it.count, (pid to it.groupTitle) in locked && s.parentalEnabled) }
+                rows.map {
+                    val adult = s.blockAdult && AdultFilter.isAdult(it.groupTitle)
+                    Group(it.groupTitle, it.count, s.parentalEnabled && (adult || (pid to it.groupTitle) in locked))
+                }
                     .filter { !(it.locked && s.hideLockedGroups && !parental.unlockedThisSession) }
             }
         }
@@ -83,8 +88,10 @@ class BrowseViewModel @Inject constructor(
     /** Elementos visibles según filtros (la búsqueda se retrasa 250 ms al teclear). */
     val items: StateFlow<List<Channel>?> = combine(
         playlistId, type, filters.debounce(250), groups,
-    ) { pid, t, f, g -> Quad(pid, t, f, g) }
-        .flatMapLatest { (pid, t, f, g) ->
+        settings,
+    ) { pid, t, f, g, s -> Quad(pid, t, f, g to (s.parentalEnabled && s.blockAdult)) }
+        .flatMapLatest { (pid, t, f, gs) ->
+            val (g, blockAdult) = gs
             val lockedNames = g.orEmpty().filter { it.locked }.map { it.name }.toSet()
             val base: Flow<List<Channel>> = when (f.quick) {
                 QuickFilter.FAVORITES -> channels.favorites(t)
@@ -95,7 +102,9 @@ class BrowseViewModel @Inject constructor(
                 list.filter { c ->
                     (f.quick == QuickFilter.ALL || f.query.isBlank() || c.name.contains(f.query, true)) &&
                         // Sin grupo elegido, no mezclar canales de categorías bloqueadas
-                        (f.group != null || parental.unlockedThisSession || c.group !in lockedNames)
+                        (f.group != null || parental.unlockedThisSession || c.group !in lockedNames) &&
+                        // Canales de adultos sueltos en otras categorías
+                        (!blockAdult || parental.unlockedThisSession || !AdultFilter.isAdult(c.name))
                 }
             }
         }

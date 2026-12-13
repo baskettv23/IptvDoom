@@ -140,7 +140,10 @@ fun BrowseScreen(type: ContentType, main: MainViewModel, onAddPlaylist: () -> Un
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 700.dp
-            val groupClick: (Group?) -> Unit = { g -> vm.selectGroup(g?.name) }
+            val groupClick: (Group?) -> Unit = { g ->
+                // Categoría bloqueada (o de adultos): PIN antes de mostrar su contenido
+                if (g != null && g.locked) main.requirePin { vm.selectGroup(g.name) } else vm.selectGroup(g?.name)
+            }
             val groupLong: (Group) -> Unit = { g -> lockDialog = g }
 
             if (wide) {
