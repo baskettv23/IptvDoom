@@ -43,7 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
-import com.iptvdoom.app.data.integrations.stremio.AddonRepository
+import com.iptvdoom.app.data.integrations.ContentHub
 import com.iptvdoom.app.domain.integrations.CatalogRef
 import com.iptvdoom.app.domain.integrations.ContentSource
 import com.iptvdoom.app.domain.integrations.MetaPreview
@@ -64,7 +64,7 @@ import javax.inject.Inject
 data class RowResult(val items: List<MetaPreview>, val error: String?)
 
 @HiltViewModel
-class DiscoverViewModel @Inject constructor(private val repo: AddonRepository) : ViewModel() {
+class DiscoverViewModel @Inject constructor(private val repo: ContentHub) : ViewModel() {
     private val _rows = MutableStateFlow<List<Pair<ContentSource, CatalogRef>>?>(null)
     val rows: StateFlow<List<Pair<ContentSource, CatalogRef>>?> = _rows.asStateFlow()
 
@@ -140,7 +140,7 @@ fun DiscoverScreen(onOpen: (MetaPreview) -> Unit, onManageAddons: () -> Unit) {
             list == null -> LoadingBox()
             list.isEmpty() -> EmptyState(
                 "Sin catálogos",
-                "Instala addons compatibles con Stremio (por ejemplo Cinemeta) para ver catálogos aquí.",
+                "Añade tu clave de TMDb en Servicios para ver tendencias, populares y estrenos, o instala addons compatibles con Stremio (por ejemplo Cinemeta).",
             ) { Button(onClick = onManageAddons, modifier = Modifier.tvFocus()) { Text("Gestionar addons") } }
             results != null -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (results!!.isEmpty() && !searching) item {

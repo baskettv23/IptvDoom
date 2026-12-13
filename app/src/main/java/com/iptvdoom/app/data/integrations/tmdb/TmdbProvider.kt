@@ -37,7 +37,8 @@ class TmdbProvider @Inject constructor(
 
     override suspend fun isConfigured() = secrets.get(SecretKeys.TMDB_KEY) != null
 
-    private suspend fun request(path: String, params: Map<String, String?>): JSONObject {
+    /** También lo usa TmdbContentSource (catálogos). */
+    internal suspend fun request(path: String, params: Map<String, String?>): JSONObject {
         val key = secrets.get(SecretKeys.TMDB_KEY) ?: throw IntegrationException(id, ErrorKind.NOT_CONFIGURED)
         val isBearer = key.startsWith("eyJ") // token v4 (JWT)
         val url: HttpUrl = "$base$path".toHttpUrl().newBuilder().apply {

@@ -169,7 +169,7 @@ private val services = listOf(
         "Token en real-debrid.com/apitoken", "API token"),
     ServiceInfo(ServiceId.TORBOX, "Descargas en la nube con caché y enlaces directos.",
         "Clave en torbox.app › Settings › API", "API key"),
-    ServiceInfo(ServiceId.TMDB, "Pósters, sinopsis en español, géneros y nota de películas y series.",
+    ServiceInfo(ServiceId.TMDB, "Catálogos en Explorar (tendencias, populares, estrenos, búsqueda) y fichas en español con póster, sinopsis y nota.",
         "Gratis en themoviedb.org › Ajustes › API (API Key v3 o Read Access Token)", "API key o token"),
     ServiceInfo(ServiceId.OMDB, "Respaldo de fichas y nota IMDb (1000 consultas/día gratis).",
         "Gratis en omdbapi.com/apikey.aspx", "API key"),

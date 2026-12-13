@@ -3,6 +3,9 @@ package com.iptvdoom.app.di
 import com.iptvdoom.app.data.integrations.omdb.OmdbProvider
 import com.iptvdoom.app.data.integrations.realdebrid.RealDebridService
 import com.iptvdoom.app.data.integrations.tmdb.TmdbProvider
+import com.iptvdoom.app.data.integrations.tmdb.TmdbCatalogProvider
+import com.iptvdoom.app.data.integrations.stremio.AddonRepository
+import com.iptvdoom.app.domain.integrations.ContentSourceProvider
 import com.iptvdoom.app.data.integrations.torbox.TorBoxService
 import com.iptvdoom.app.data.integrations.trakt.TraktService
 import com.iptvdoom.app.domain.integrations.DebridService
@@ -38,4 +41,11 @@ abstract class IntegrationsModule {
 
     @Binds
     abstract fun tracking(impl: TraktService): TrackingService
+
+    // Fuentes de catálogo/streams (pantalla Explorar)
+    @Binds @IntoSet
+    abstract fun tmdbCatalogs(impl: TmdbCatalogProvider): ContentSourceProvider
+
+    @Binds @IntoSet
+    abstract fun stremioAddons(impl: AddonRepository): ContentSourceProvider
 }

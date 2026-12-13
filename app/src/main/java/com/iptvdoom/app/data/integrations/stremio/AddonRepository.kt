@@ -4,6 +4,7 @@ import com.iptvdoom.app.data.db.AppDatabase
 import com.iptvdoom.app.data.db.entity.AddonEntity
 import com.iptvdoom.app.domain.integrations.CatalogRef
 import com.iptvdoom.app.domain.integrations.ContentSource
+import com.iptvdoom.app.domain.integrations.ContentSourceProvider
 import com.iptvdoom.app.domain.integrations.ErrorKind
 import com.iptvdoom.app.domain.integrations.IntegrationException
 import com.iptvdoom.app.domain.integrations.MetaDetail
@@ -23,8 +24,6 @@ import javax.inject.Singleton
 /** Addon instalado con su manifiesto interpretado. */
 data class InstalledAddon(val entity: AddonEntity, val manifest: AddonManifest?, val source: StremioAddonSource?)
 
-/** Resultados de streams de varios addons, con los fallos por addon. */
-data class StreamResults(val streams: List<StreamOption>, val errors: List<String>)
 
 /**
  * Gestión de addons (instalar, ordenar, activar) y consultas agregadas a
@@ -35,9 +34,11 @@ data class StreamResults(val streams: List<StreamOption>, val errors: List<Strin
 class AddonRepository @Inject constructor(
     db: AppDatabase,
     private val client: StremioClient,
-) {
+) : ContentSourceProvider {
     private val dao = db.addonDao()
-    private val perAddonTimeoutMs = 20_000L
+
+    override val priority = 1
+    override suspend fun sources(): List<ContentSource> = activeSources()
 
     /** Addons sugeridos: solo metadatos oficiales (sin contenido). */
     val suggested = listOf(
@@ -100,53 +101,5 @@ class AddonRepository @Inject constructor(
                 .onFailure { errors += "${a.name}: ${it.toUserMessage()}" }
         }
         return errors
-    }
-
-    // ------------------------------------------------------------------
-    // Consultas agregadas
-    // ------------------------------------------------------------------
-
-    suspend fun catalogs(): List<Pair<ContentSource, CatalogRef>> =
-        activeSources().flatMap { s -> s.catalogs().map { s to it } }
-
-    /** Busca en todos los catálogos con "search", en paralelo. */
-    suspend fun search(query: String): List<Pair<CatalogRef, List<MetaPreview>>> = coroutineScope {
-        catalogs().filter { it.second.searchable }.map { (s, ref) ->
-            async {
-                val r = withTimeoutOrNull(perAddonTimeoutMs) { runCatching { s.catalog(ref, search = query) }.getOrNull() }
-                ref to r.orEmpty()
-            }
-        }.awaitAll().filter { it.second.isNotEmpty() }
-    }
-
-    /** Primera ficha disponible entre los addons que atienden ese id. */
-    suspend fun meta(type: String, id: String): MetaDetail? {
-        var lastError: Throwable? = null
-        for (s in activeSources().filter { it.supportsMeta(type, id) }) {
-            val r = withTimeoutOrNull(perAddonTimeoutMs) { runCatching { s.meta(type, id) } }
-            r?.getOrNull()?.let { return it }
-            lastError = r?.exceptionOrNull() ?: lastError
-        }
-        lastError?.let { throw it }
-        return null
-    }
-
-    /** Streams de todos los addons compatibles, en paralelo. */
-    suspend fun streams(type: String, id: String): StreamResults = coroutineScope {
-        val sources = activeSources().filter { it.supportsStreams(type, id) }
-        val results = sources.map { s ->
-            async {
-                val r = withTimeoutOrNull(perAddonTimeoutMs) { runCatching { s.streams(type, id) } }
-                when {
-                    r == null -> emptyList<StreamOption>() to "${s.name}: tardó demasiado"
-                    r.isFailure -> emptyList<StreamOption>() to r.exceptionOrNull()!!.toUserMessage()
-                    else -> r.getOrThrow() to null
-                }
-            }
-        }.awaitAll()
-        StreamResults(results.flatMap { it.first }, results.mapNotNull { it.second }) .let { res ->
-            if (sources.isEmpty()) res.copy(errors = listOf("Ningún addon activo ofrece streams para este contenido"))
-            else res
-        }
     }
 }

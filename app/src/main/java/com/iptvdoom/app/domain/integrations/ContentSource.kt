@@ -22,6 +22,15 @@ interface ContentSource {
     suspend fun streams(type: String, id: String): List<StreamOption>
 }
 
+/**
+ * Registro de fuentes: cada módulo (addons Stremio, TMDb…) aporta las suyas.
+ * [priority] menor = aparece antes y se consulta primero para las fichas.
+ */
+interface ContentSourceProvider {
+    val priority: Int
+    suspend fun sources(): List<ContentSource>
+}
+
 /** Un catálogo concreto de una fuente. */
 data class CatalogRef(
     val sourceId: String,

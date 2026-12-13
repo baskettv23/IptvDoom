@@ -52,6 +52,9 @@ Cada servicio es un módulo independiente en `data/integrations/<servicio>/` que
 - Errores por addon con su nombre (HTTP 404/429/5xx, JSON inválido, tiempo agotado). Orden y activación de cada addon configurables.
 - Con ids IMDb (`tt…`), lo visto desde addons también se registra en Trakt.
 
+### Catálogos de TMDb
+Con la clave de TMDb configurada, **Explorar** muestra arriba las filas de TMDb: tendencias, populares, en cines, mejor valoradas y próximos estrenos (películas), y tendencias, populares, en emisión y mejor valoradas (series), además de búsqueda. `TmdbContentSource` implementa la misma interfaz `ContentSource` que los addons. Al abrir un título se traduce al id IMDb y se piden los streams a los addons instalados; TMDb no da streams por sí mismo.
+
 ### Nuvio
 **Nuvio no ofrece una API pública documentada.** Es una app cliente (alternativa a Stremio, código abierto) que usa addons de Stremio y además su propio sistema de *plugins*, que ejecutan código en el dispositivo y solo funcionan dentro de Nuvio. El antiguo addon "Nuvio Streams" ya no existe. **Alternativa más robusta, ya implementada:** como Nuvio se basa en el protocolo de addons de Stremio, cualquier URL de addon que uses en Nuvio funciona en IptvDoom desde la pantalla Addons. Los plugins propios de Nuvio no se soportan a propósito: dependen de código remoto sin un contrato público estable.
 

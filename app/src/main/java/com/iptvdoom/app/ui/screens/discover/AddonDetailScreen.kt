@@ -50,8 +50,8 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.iptvdoom.app.data.integrations.ResolvedStream
 import com.iptvdoom.app.data.integrations.StreamResolver
-import com.iptvdoom.app.data.integrations.stremio.AddonRepository
-import com.iptvdoom.app.data.integrations.stremio.StreamResults
+import com.iptvdoom.app.data.integrations.ContentHub
+import com.iptvdoom.app.data.integrations.StreamResults
 import com.iptvdoom.app.domain.integrations.MetaDetail
 import com.iptvdoom.app.domain.integrations.MetaVideo
 import com.iptvdoom.app.domain.integrations.StreamOption
@@ -73,7 +73,7 @@ import javax.inject.Inject
 @HiltViewModel
 class AddonDetailViewModel @Inject constructor(
     savedState: SavedStateHandle,
-    private val repo: AddonRepository,
+    private val repo: ContentHub,
     private val resolver: StreamResolver,
 ) : ViewModel() {
     val type: String = savedState["type"] ?: "movie"
@@ -124,14 +124,18 @@ class AddonDetailViewModel @Inject constructor(
     fun loadStreams(video: MetaVideo?) {
         _selectedVideo.value = video
         _streams.value = null
-        viewModelScope.launch { _streams.value = repo.streams(type, video?.id ?: id) }
+        viewModelScope.launch { _streams.value = repo.streams(type, video?.id ?: streamId()) }
     }
+
+    /** Id para pedir streams: el IMDb de la ficha si lo hay (TMDb da "tmdb:N"). */
+    private fun streamId(): String = _meta.value?.id?.takeIf { it.startsWith("tt") } ?: id
 
     /** IDs IMDb ("tt…") permiten registrar en Trakt. */
     private fun tracking(video: MetaVideo?): TrackedItem? {
         val name = _meta.value?.name ?: return null
-        if (!id.startsWith("tt")) return null
-        val imdb = id.substringBefore(':')
+        val base = streamId()
+        if (!base.startsWith("tt")) return null
+        val imdb = base.substringBefore(':')
         return if (video?.season != null && video.episode != null) TrackedItem.Episode(null, imdb, video.season, video.episode, name)
         else if (type == "movie") TrackedItem.Movie(null, imdb, name) else null
     }
@@ -153,7 +157,7 @@ class AddonDetailViewModel @Inject constructor(
                             }
                             main.play(
                                 PlaybackRequest(
-                                    key = "addon:$type:${video?.id ?: id}", title = title, url = r.url,
+                                    key = "addon:$type:${video?.id ?: streamId()}", title = title, url = r.url,
                                     logo = m?.poster, isLive = type == "channel" || type == "tv",
                                     userAgent = r.userAgent, referrer = r.referrer, playlistId = -1, group = null,
                                     subtitle = listOfNotNull(option.sourceName, r.via).joinToString(" · "),
