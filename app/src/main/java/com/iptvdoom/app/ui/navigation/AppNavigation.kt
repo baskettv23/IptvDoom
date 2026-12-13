@@ -65,6 +65,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import com.iptvdoom.app.ui.components.TvBringIntoViewSpec
 import com.iptvdoom.app.ui.components.rememberIsTv
+import com.iptvdoom.app.ui.components.MovieBackdrop
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -200,8 +201,14 @@ fun AppRoot(vm: MainViewModel) {
             val wide = maxWidth >= 600.dp
             val backStack by nav.currentBackStackEntryAsState()
             val current = backStack?.destination?.route
+            val appSettings by vm.settings.collectAsState()
+            val backdrop = appSettings?.movieBackdrop == true
+
+            // Fondo de películas aleatorio detrás de todas las pantallas
+            if (backdrop) MovieBackdrop()
 
             Scaffold(
+                containerColor = if (backdrop) Color.Transparent else MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
                     if (!wide) NavigationBar {
@@ -221,7 +228,7 @@ fun AppRoot(vm: MainViewModel) {
                         // Barra lateral compacta y con colores; desplazable con el D-pad
                         Column(
                             Modifier.fillMaxHeight().width(92.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (backdrop) 0.82f else 1f))
                                 .verticalScroll(rememberScrollState())
                                 .padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,

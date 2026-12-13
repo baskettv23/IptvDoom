@@ -67,6 +67,8 @@ data class AppSettings(
     val animations: Boolean = true,
     /** Intro cinematográfica al abrir la app. */
     val showIntro: Boolean = true,
+    /** Fondo de películas que cambia solo detrás de las pantallas. */
+    val movieBackdrop: Boolean = true,
     // Reproductor
     val minBufferMs: Int = 15_000,
     val maxBufferMs: Int = 50_000,
@@ -118,6 +120,7 @@ class SettingsRepository @Inject constructor(
         val theme = stringPreferencesKey("theme")
         val animations = booleanPreferencesKey("animations")
         val showIntro = booleanPreferencesKey("show_intro")
+        val movieBackdrop = booleanPreferencesKey("movie_backdrop")
         val minBuffer = intPreferencesKey("min_buffer")
         val maxBuffer = intPreferencesKey("max_buffer")
         val playbackBuffer = intPreferencesKey("playback_buffer")
@@ -154,6 +157,7 @@ class SettingsRepository @Inject constructor(
             theme = enumOr(p[K.theme], d.theme),
             animations = p[K.animations] ?: d.animations,
             showIntro = p[K.showIntro] ?: d.showIntro,
+            movieBackdrop = p[K.movieBackdrop] ?: d.movieBackdrop,
             minBufferMs = p[K.minBuffer] ?: d.minBufferMs,
             maxBufferMs = p[K.maxBuffer] ?: d.maxBufferMs,
             playbackBufferMs = p[K.playbackBuffer] ?: d.playbackBufferMs,
@@ -223,6 +227,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setTheme(t: AppTheme) = context.dataStore.edit { it[K.theme] = t.name }
     suspend fun setAnimations(v: Boolean) = context.dataStore.edit { it[K.animations] = v }
     suspend fun setShowIntro(v: Boolean) = context.dataStore.edit { it[K.showIntro] = v }
+    suspend fun setMovieBackdrop(v: Boolean) = context.dataStore.edit { it[K.movieBackdrop] = v }
     suspend fun setBuffers(min: Int, max: Int, playback: Int, rebuffer: Int) = context.dataStore.edit {
         // ExoPlayer exige: playback <= min, rebuffer <= min, min <= max
         val safeMin = min.coerceAtLeast(maxOf(playback, rebuffer))
