@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: el splash del sistema en negro para enlazar sin cortes con la intro -->
+    <style name="Theme.IptvDoom" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/doom_black</item>
+        <item name="android:statusBarColor">@color/doom_black</item>
+        <item name="android:navigationBarColor">@color/doom_black</item>
+        <item name="android:colorAccent">@color/doom_red</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

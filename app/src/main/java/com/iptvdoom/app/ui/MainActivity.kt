@@ -7,7 +7,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.iptvdoom.app.ui.intro.CinematicIntro
 import com.iptvdoom.app.data.settings.AppSettings
 import com.iptvdoom.app.ui.navigation.AppRoot
 import com.iptvdoom.app.ui.theme.IptvDoomTheme
@@ -24,8 +34,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by vm.settings.collectAsState()
             val s = settings ?: AppSettings()
+            // La intro se muestra una vez por arranque (no al girar la pantalla)
+            var introPending by rememberSaveable { mutableStateOf(savedInstanceState == null) }
             IptvDoomTheme(theme = s.theme, animations = s.animations) {
-                AppRoot(vm)
+                Box(Modifier.fillMaxSize()) {
+                    // La app se compone y carga por debajo: la intro no bloquea el inicio
+                    AppRoot(vm)
+                    when {
+                        !introPending -> Unit
+                        // Ajustes aún cargando (milisegundos): negro para no mostrar un parpadeo
+                        settings == null -> Box(Modifier.fillMaxSize().background(Color.Black))
+                        settings?.showIntro == true -> CinematicIntro(onFinished = { introPending = false })
+                        else -> LaunchedEffect(Unit) { introPending = false }
+                    }
+                }
             }
         }
         if (savedInstanceState == null) handleIntent(intent)

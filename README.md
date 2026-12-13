@@ -23,6 +23,10 @@ Kotlin · Jetpack Compose · MVVM · Hilt · Room · Media3/ExoPlayer.
 | Errores | Mensajes claros (canal caído, HTTP 401/403/404, URL inválida, formato no compatible, sin red), reintentos con espera exponencial, reconexión automática al volver la red, cambio automático a HLS si el flujo no tiene extensión. |
 | Ajustes | Buffer (preajustes), caché de VOD, decodificador hardware/software, calidad, reintentos, User-Agent, idiomas preferidos, temas (Doom, Tóxico, Océano, AMOLED) y animaciones. |
 
+## Intro de arranque
+
+`ui/intro/CinematicIntro.kt` es un componente independiente (≈2,8 s): bandas de cine, destello anamórfico, resplandor, letras del logo que se asientan escalonadas, barrido de brillo, lema y salida con zoom y fundido sobre brasas animadas. Se dibuja **encima** de la app, que ya se carga por debajo, así que no retrasa el inicio. Se salta con un toque, cualquier tecla del mando o Atrás, sale una vez por arranque y se desactiva en **Ajustes › Apariencia › Intro de cine al abrir**. En Android 12+ el splash del sistema es negro para enlazar sin corte.
+
 ## Servicios integrados
 
 Cada servicio es un módulo independiente en `data/integrations/<servicio>/` que implementa una interfaz de dominio (`domain/integrations`). Se registran con Hilt en `di/IntegrationsModule.kt`: para quitar uno basta con borrar su línea y su paquete. Todas las claves se guardan **cifradas con el Android Keystore** (AES-256-GCM) y se configuran en la pantalla **Servicios**.

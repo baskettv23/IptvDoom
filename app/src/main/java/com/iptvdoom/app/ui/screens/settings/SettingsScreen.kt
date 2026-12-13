@@ -156,6 +156,7 @@ fun SettingsScreen(main: MainViewModel) {
             }
         }
         item { Toggle("Animaciones", "Transiciones y efectos de foco", s.animations) { v -> vm.update { setAnimations(v) } } }
+        item { Toggle("Intro de cine al abrir", "Animación de arranque (≈3 s, se salta con cualquier tecla)", s.showIntro) { v -> vm.update { setShowIntro(v) } } }
 
         item { Section("Reproductor") }
         item {
