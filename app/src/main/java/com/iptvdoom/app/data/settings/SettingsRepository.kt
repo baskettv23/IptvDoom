@@ -44,6 +44,13 @@ enum class StreamLanguage(val label: String) {
     NONE("Sin preferencia"),
 }
 
+/** Servicio debrid que usan Torrentio, Comet y la resolución de torrents. */
+enum class AddonDebrid(val label: String) {
+    TORBOX("TorBox"),
+    REAL_DEBRID("Real-Debrid"),
+    AUTO("Automático (el que esté configurado)"),
+}
+
 enum class DecoderMode(val label: String) {
     HARDWARE("Hardware (recomendado)"),
     SOFTWARE("Software (compatibilidad)"),
@@ -90,6 +97,7 @@ data class AppSettings(
     val max4kSizeGb: Int = 20,
     /** Ocultar los que no cumplen (si no, solo se mandan al final). */
     val hideOversized: Boolean = true,
+    val addonDebrid: AddonDebrid = AddonDebrid.TORBOX,
 ) {
     val parentalEnabled get() = pinHash != null
 
@@ -132,6 +140,7 @@ class SettingsRepository @Inject constructor(
         val streamLang = stringPreferencesKey("stream_lang")
         val max4k = intPreferencesKey("max_4k_gb")
         val hideOversized = booleanPreferencesKey("hide_oversized")
+        val addonDebrid = stringPreferencesKey("addon_debrid")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -166,6 +175,7 @@ class SettingsRepository @Inject constructor(
             streamLanguage = enumOr(p[K.streamLang], d.streamLanguage),
             max4kSizeGb = p[K.max4k] ?: d.max4kSizeGb,
             hideOversized = p[K.hideOversized] ?: d.hideOversized,
+            addonDebrid = enumOr(p[K.addonDebrid], d.addonDebrid),
         )
     }
 
@@ -209,4 +219,5 @@ class SettingsRepository @Inject constructor(
     suspend fun setStreamLanguage(l: StreamLanguage) = context.dataStore.edit { it[K.streamLang] = l.name }
     suspend fun setMax4kSize(gb: Int) = context.dataStore.edit { it[K.max4k] = gb }
     suspend fun setHideOversized(v: Boolean) = context.dataStore.edit { it[K.hideOversized] = v }
+    suspend fun setAddonDebrid(d: AddonDebrid) = context.dataStore.edit { it[K.addonDebrid] = d.name }
 }

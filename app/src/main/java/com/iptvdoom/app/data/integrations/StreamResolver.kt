@@ -1,5 +1,7 @@
 package com.iptvdoom.app.data.integrations
 
+import com.iptvdoom.app.data.settings.AddonDebrid
+import com.iptvdoom.app.data.settings.SettingsRepository
 import com.iptvdoom.app.domain.integrations.DebridFile
 import com.iptvdoom.app.domain.integrations.DebridService
 import com.iptvdoom.app.domain.integrations.ErrorKind
@@ -29,6 +31,7 @@ sealed interface ResolvedStream {
 @Singleton
 class StreamResolver @Inject constructor(
     private val debrid: Set<@JvmSuppressWildcards DebridService>,
+    private val settings: SettingsRepository,
 ) {
     /** Tiempo máximo esperando a que el debrid tenga el torrent listo. */
     private val maxWaitMs = 90_000L
@@ -46,7 +49,13 @@ class StreamResolver @Inject constructor(
         }
 
     private suspend fun resolveTorrent(t: StreamTarget.Torrent, filename: String?, onProgress: (String) -> Unit): ResolvedStream {
-        val services = debrid.sortedBy { it.id.ordinal }.filter { it.isConfigured() }
+        // Primero el debrid elegido en Ajustes › Streams (TorBox por defecto)
+        val preferred = when (settings.current().addonDebrid) {
+            AddonDebrid.TORBOX -> ServiceId.TORBOX
+            AddonDebrid.REAL_DEBRID -> ServiceId.REAL_DEBRID
+            AddonDebrid.AUTO -> null
+        }
+        val services = debrid.sortedWith(compareBy({ it.id != preferred }, { it.id.ordinal })).filter { it.isConfigured() }
         if (services.isEmpty()) {
             throw IntegrationException(
                 ServiceId.STREMIO_ADDON, ErrorKind.NOT_CONFIGURED,

@@ -42,6 +42,10 @@ import com.iptvdoom.app.data.db.entity.AddonEntity
 import com.iptvdoom.app.data.integrations.stremio.AddonRepository
 import com.iptvdoom.app.data.integrations.stremio.TorrentioPreset
 import com.iptvdoom.app.data.integrations.stremio.CometPreset
+import com.iptvdoom.app.data.settings.AddonDebrid
+import com.iptvdoom.app.data.settings.SettingsRepository
+import androidx.compose.material3.FilterChip
+import kotlinx.coroutines.flow.map
 import com.iptvdoom.app.data.integrations.stremio.StremioClient
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.ChannelLogo
@@ -62,7 +66,13 @@ class AddonsViewModel @Inject constructor(
     private val torrentio: TorrentioPreset,
     private val comet: CometPreset,
     private val client: StremioClient,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
+    val addonDebrid = settings.settings.map { it.addonDebrid }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AddonDebrid.TORBOX)
+
+    fun setDebrid(d: AddonDebrid) { viewModelScope.launch { settings.setAddonDebrid(d) } }
+
     val installed = repo.installed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -155,6 +165,7 @@ fun AddonsScreen(main: MainViewModel) {
     val vm: AddonsViewModel = hiltViewModel()
     val installed by vm.installed.collectAsState()
     val busy by vm.busy.collectAsState()
+    val debrid by vm.addonDebrid.collectAsState()
     var url by remember { mutableStateOf("") }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -193,11 +204,22 @@ fun AddonsScreen(main: MainViewModel) {
                             "Real-Debrid o TorBox. Vuelve a pulsarlo si cambias esos ajustes o la clave.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     )
+                    Text("Servicio debrid para Torrentio y Comet:", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AddonDebrid.entries.forEach { d ->
+                            FilterChip(
+                                selected = debrid == d, onClick = { vm.setDebrid(d) },
+                                label = { Text(if (d == AddonDebrid.AUTO) "Automático" else d.label) },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
+                    }
+                    val debridSuffix = if (debrid == AddonDebrid.AUTO) "" else " con ${debrid.label}"
                     Button(onClick = { vm.installTorrentio(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
-                        Text("Configurar Torrentio (latino, 4K ≤ tamaño máx.)")
+                        Text("Configurar Torrentio$debridSuffix (latino, 4K ≤ tamaño máx.)")
                     }
                     Button(onClick = { vm.installComet(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
-                        Text("Configurar Comet (latino, tamaño máx.)")
+                        Text("Configurar Comet$debridSuffix (latino, tamaño máx.)")
                     }
                     Text(
                         "Ambos usan la clave de Real-Debrid (o TorBox) guardada en Servicios. Además, la app siempre pone primero " +

@@ -46,6 +46,7 @@ import com.iptvdoom.app.data.settings.DecoderMode
 import com.iptvdoom.app.data.settings.QualityCap
 import com.iptvdoom.app.data.settings.SettingsRepository
 import com.iptvdoom.app.data.settings.StreamLanguage
+import com.iptvdoom.app.data.settings.AddonDebrid
 import com.iptvdoom.app.data.settings.XtreamFormat
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.LoadingBox
@@ -220,6 +221,14 @@ fun SettingsScreen(main: MainViewModel) {
             Pref("Tamaño máximo en 4K", if (s.max4kSizeGb == 0) "Sin límite" else "${s.max4kSizeGb} GB") {
                 ask("Tamaño máximo 4K", listOf(0, 10, 15, 20, 25, 30, 40, 60).map { it to if (it == 0) "Sin límite" else "$it GB" }, s.max4kSizeGb) {
                     vm.update { setMax4kSize(it) }
+                }
+            }
+        }
+        item {
+            Pref("Debrid para Torrentio y Comet", s.addonDebrid.label) {
+                ask("Debrid para addons", AddonDebrid.entries.map { it to it.label }, s.addonDebrid) {
+                    vm.update { setAddonDebrid(it) }
+                    main.message("Vuelve a pulsar «Configurar Torrentio/Comet» en Addons para aplicarlo")
                 }
             }
         }

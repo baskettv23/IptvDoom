@@ -3,6 +3,7 @@ package com.iptvdoom.app.data.integrations.stremio
 import android.util.Base64
 import com.iptvdoom.app.data.integrations.SecretKeys
 import com.iptvdoom.app.data.integrations.SecretStore
+import com.iptvdoom.app.data.settings.AddonDebrid
 import com.iptvdoom.app.data.settings.SettingsRepository
 import com.iptvdoom.app.data.settings.StreamLanguage
 import org.json.JSONArray
@@ -34,11 +35,15 @@ class CometPreset @Inject constructor(
             StreamLanguage.ENGLISH -> listOf("en")
             StreamLanguage.NONE -> emptyList()
         }
-        var service = "torrent"
-        var key = ""
-        var label: String? = null
-        secrets.get(SecretKeys.RD_TOKEN)?.let { service = "realdebrid"; key = it; label = "Real-Debrid" }
-        if (label == null) secrets.get(SecretKeys.TORBOX_KEY)?.let { service = "torbox"; key = it; label = "TorBox" }
+        // Debrid según Ajustes › Streams (TorBox por defecto)
+        val chosen = chooseDebrid(s.addonDebrid, secrets)
+        val service = when (chosen?.service) {
+            AddonDebrid.TORBOX -> "torbox"
+            AddonDebrid.REAL_DEBRID -> "realdebrid"
+            else -> "torrent"
+        }
+        val key = chosen?.key.orEmpty()
+        val label = chosen?.label
 
         val config = JSONObject()
             .put("cachedOnly", false)
