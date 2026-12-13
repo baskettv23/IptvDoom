@@ -52,6 +52,10 @@ import com.iptvdoom.app.domain.model.Channel
 import com.iptvdoom.app.domain.model.Episode
 import com.iptvdoom.app.domain.usecase.BuildPlaybackRequestUseCase
 import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.screens.discover.ListStreamsDialog
+import com.iptvdoom.app.ui.screens.discover.ListStreamsViewModel
+import com.iptvdoom.app.ui.screens.discover.ListTitleQuery
+import com.iptvdoom.app.ui.screens.discover.TorrentioCometButton
 import com.iptvdoom.app.ui.components.EmptyState
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.formatDuration
@@ -108,6 +112,8 @@ class SeriesViewModel @Inject constructor(
 fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
     val vm: SeriesViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
+    val streamsVm: ListStreamsViewModel = hiltViewModel()
+    ListStreamsDialog(streamsVm, main)
 
     when (val s = state) {
         SeriesState.Loading -> LoadingBox("Cargando episodios…")
@@ -156,7 +162,19 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                 }
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(s.episodes.filter { it.season == season }, key = { it.id }) { ep ->
-                        EpisodeRow(ep) { main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) }
+                        EpisodeRow(
+                            ep,
+                            onClick = { main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) },
+                            onAddons = {
+                                streamsVm.load(
+                                    ListTitleQuery(
+                                        key = s.series.key, rawTitle = s.series.name, kind = MediaKind.SERIES,
+                                        knownImdb = s.meta?.imdbId, displayTitle = s.meta?.title ?: s.series.name,
+                                        poster = s.meta?.posterUrl ?: s.series.logo, season = ep.season, episode = ep.number,
+                                    )
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -165,7 +183,7 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun EpisodeRow(ep: Episode, onClick: () -> Unit) {
+private fun EpisodeRow(ep: Episode, onClick: () -> Unit, onAddons: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().tvFocus(shape, 1.02f).clip(shape)
@@ -181,5 +199,7 @@ private fun EpisodeRow(ep: Episode, onClick: () -> Unit) {
             ep.durationSecs?.let { Text(formatDuration(it * 1000), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             ep.plot?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        // Buscar este episodio en Torrentio y Comet
+        TorrentioCometButton(onAddons)
     }
 }

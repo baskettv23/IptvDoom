@@ -57,8 +57,10 @@ class ContentHub @Inject constructor(
     }
 
     /** Streams de todos los addons compatibles, en paralelo. */
-    suspend fun streams(type: String, id: String): StreamResults = coroutineScope {
-        val sources = activeSources().filter { it.supportsStreams(type, id) }
+    suspend fun streams(
+        type: String, id: String, only: ((ContentSource) -> Boolean)? = null,
+    ): StreamResults = coroutineScope {
+        val sources = activeSources().filter { it.supportsStreams(type, id) && (only == null || only(it)) }
         val results = sources.map { s ->
             async {
                 val r = withTimeoutOrNull(perAddonTimeoutMs) { runCatching { s.streams(type, id) } }
@@ -70,7 +72,8 @@ class ContentHub @Inject constructor(
             }
         }.awaitAll()
         StreamResults(results.flatMap { it.first }, results.mapNotNull { it.second }) .let { res ->
-            if (sources.isEmpty()) res.copy(errors = listOf("Ningún addon ni plugin activo ofrece streams para este contenido. TMDb solo aporta catálogos y fichas: instala un addon (Addons) o un plugin de Nuvio (Plugins Nuvio)."))
+            if (sources.isEmpty() && only != null) res.copy(errors = listOf("No tienes Torrentio ni Comet activos. Configúralos en Addons › Configurar Torrentio / Configurar Comet."))
+            else if (sources.isEmpty()) res.copy(errors = listOf("Ningún addon ni plugin activo ofrece streams para este contenido. TMDb solo aporta catálogos y fichas: instala un addon (Addons) o un plugin de Nuvio (Plugins Nuvio)."))
             else res
         }
     }

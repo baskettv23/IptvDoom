@@ -50,6 +50,9 @@ import com.iptvdoom.app.domain.integrations.TrackingService
 import com.iptvdoom.app.domain.model.Channel
 import com.iptvdoom.app.domain.usecase.BuildPlaybackRequestUseCase
 import com.iptvdoom.app.ui.MainViewModel
+import com.iptvdoom.app.ui.screens.discover.ListStreamsContent
+import com.iptvdoom.app.ui.screens.discover.ListStreamsViewModel
+import com.iptvdoom.app.ui.screens.discover.ListTitleQuery
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.formatDuration
 import com.iptvdoom.app.ui.components.tvFocus
@@ -70,6 +73,7 @@ data class MovieUi(
     val metaError: String?,
     val resumeMs: Long?,
     val tracked: Boolean,
+    val metaDone: Boolean = false,
 )
 
 @HiltViewModel
@@ -98,7 +102,7 @@ class MovieDetailViewModel @Inject constructor(
             val meta = runCatching { metadata.forItem(c.key, c.name, MediaKind.MOVIE, force) }
                 .getOrElse { error = it.toUserMessage(); null }
             val tracked = meta != null && (meta.tmdbId != null || meta.imdbId != null) && tracking.isConnected()
-            _ui.value = MovieUi(c, meta, error, channels.resumePosition(c.key), tracked)
+            _ui.value = MovieUi(c, meta, error, channels.resumePosition(c.key), tracked, metaDone = true)
         }
     }
 
@@ -115,6 +119,27 @@ fun MovieDetailScreen(main: MainViewModel, onBack: () -> Unit) {
     val meta = ui.meta
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+    // También busca la película en Torrentio y Comet (TorBox y Real-Debrid)
+    val streamsVm: ListStreamsViewModel = hiltViewModel()
+    LaunchedEffect(ui.metaDone) {
+        if (!ui.metaDone || streamsVm.query.value != null) return@LaunchedEffect
+        // Listas M3U que traen episodios sueltos ("Serie S01E02" / "Serie 1x02")
+        val ep = EPISODE_RE.find(ui.channel.name)
+        val q = if (ep != null) {
+            val show = ui.channel.name.substring(0, ep.range.first).trim(' ', '-', '|', ':')
+            ListTitleQuery(
+                key = "show:$show", rawTitle = show.ifBlank { ui.channel.name }, kind = MediaKind.SERIES,
+                knownImdb = null, displayTitle = show.ifBlank { ui.channel.name }, poster = ui.channel.logo,
+                season = (ep.groups[1] ?: ep.groups[3])?.value?.toIntOrNull(),
+                episode = (ep.groups[2] ?: ep.groups[4])?.value?.toIntOrNull(),
+            )
+        } else ListTitleQuery(
+            key = ui.channel.key, rawTitle = ui.channel.name, kind = MediaKind.MOVIE,
+            knownImdb = meta?.imdbId, displayTitle = meta?.title ?: ui.channel.name,
+            poster = meta?.posterUrl ?: ui.channel.logo,
+        )
+        streamsVm.load(q)
+    }
 
     Box(Modifier.fillMaxSize()) {
         // Fondo con la imagen de la película
@@ -170,6 +195,13 @@ fun MovieDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+            Text(
+                "Enlaces de Torrentio y Comet (TorBox y Real-Debrid)",
+                style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+            )
+            ListStreamsContent(streamsVm, main)
         }
     }
 }
+
+private val EPISODE_RE = Regex("""(?i)\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\b""")

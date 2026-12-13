@@ -304,43 +304,49 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                 )
                 if (results.streams.isEmpty()) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 results.streams.forEach { ranked ->
-                    val s = ranked.option
-                    val shape = RoundedCornerShape(10.dp)
-                    Row(
-                        Modifier.fillMaxWidth().tvFocus(shape, 1.01f).clip(shape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable {
-                                vm.play(s, main) { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                        .onFailure { main.message("No hay ninguna app para abrir este enlace") }
-                                }
-                            }.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            when (s.target) {
-                                is StreamTarget.Url -> Icons.Default.PlayArrow
-                                is StreamTarget.Torrent -> Icons.Default.CloudQueue
-                                is StreamTarget.External -> Icons.Default.OpenInNew
-                            },
-                            null, tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            StreamBadges(ranked)
-                            Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                            s.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Text(
-                                when (s.target) {
-                                    is StreamTarget.Url -> "${s.sourceName} · directo"
-                                    is StreamTarget.Torrent -> "${s.sourceName} · torrent (necesita Real-Debrid o TorBox)"
-                                    is StreamTarget.External -> "${s.sourceName} · se abre fuera de la app"
-                                },
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
-                            )
+                    StreamOptionRow(ranked) {
+                        vm.play(ranked.option, main) { url ->
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                .onFailure { main.message("No hay ninguna app para abrir este enlace") }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Fila de un stream con sus etiquetas (reutilizada en las fichas de la lista). */
+@Composable
+internal fun StreamOptionRow(ranked: RankedStream, onClick: () -> Unit) {
+    val s = ranked.option
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().tvFocus(shape, 1.01f).clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            when (s.target) {
+                is StreamTarget.Url -> Icons.Default.PlayArrow
+                is StreamTarget.Torrent -> Icons.Default.CloudQueue
+                is StreamTarget.External -> Icons.Default.OpenInNew
+            },
+            null, tint = MaterialTheme.colorScheme.primary,
+        )
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            StreamBadges(ranked)
+            Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            s.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(
+                when (s.target) {
+                    is StreamTarget.Url -> "${s.sourceName} · directo"
+                    is StreamTarget.Torrent -> "${s.sourceName} · torrent (necesita Real-Debrid o TorBox)"
+                    is StreamTarget.External -> "${s.sourceName} · se abre fuera de la app"
+                },
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
+            )
         }
     }
 }
