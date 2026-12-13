@@ -326,11 +326,7 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                             null, tint = MaterialTheme.colorScheme.primary,
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (ranked.preferred) Badge("★ ${ranked.info.language?.label ?: ""}", MaterialTheme.colorScheme.primary)
-                                ranked.info.resolution?.let { Badge(it, MaterialTheme.colorScheme.secondary) }
-                                ranked.info.sizeGb?.let { Badge("%.1f GB".format(it), MaterialTheme.colorScheme.surfaceVariant) }
-                            }
+                            StreamBadges(ranked)
                             Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                             s.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             Text(
@@ -355,5 +351,41 @@ private fun Badge(text: String, color: Color) {
         text, color = if (color == MaterialTheme.colorScheme.surfaceVariant) MaterialTheme.colorScheme.onSurface else Color.Black,
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** Etiquetas técnicas del stream: idioma, calidad, HDR, origen, plataforma, audio, códec, tamaño… */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun StreamBadges(ranked: RankedStream) {
+    val i = ranked.info
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val neutral = MaterialTheme.colorScheme.surfaceVariant
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (i.cached) Badge("⚡ Listo", Color(0xFF4CAF50))
+        if (ranked.preferred) Badge("★ ${ranked.language?.label ?: ""}", primary)
+        i.resolution?.let { Badge(it, secondary) }
+        i.hdr.forEach { Badge(it, Color(0xFFB388FF)) }
+        i.source?.let { Badge(it, neutral) }
+        i.platform?.let { Badge(it, Color(0xFF00B0FF)) }
+        i.codec?.let { Badge(it, neutral) }
+        i.sizeGb?.let { Badge("%.1f GB".format(it), neutral) }
+        i.seeders?.let { Badge("👤 $it", neutral) }
+    }
+    // Línea de audio: idiomas, formato y canales
+    val audioParts = buildList {
+        if (i.languages.isNotEmpty()) add("🔊 " + i.languages.joinToString(" · "))
+        else if (i.multiAudio) add("🔊 Dual / Multi")
+        val tech = (i.audio + listOfNotNull(i.channels)).joinToString(" ")
+        if (tech.isNotBlank()) add(tech)
+    }
+    if (audioParts.isNotEmpty()) Text(
+        audioParts.joinToString("  ·  "),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = 2.dp),
     )
 }

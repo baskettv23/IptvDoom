@@ -6,15 +6,14 @@ import com.iptvdoom.app.domain.integrations.StreamOption
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Datos que se leen del texto del stream (los addons los ponen en título/descripción). */
-data class StreamInfo(
+data class RankedStream(
+    val option: StreamOption,
+    /** Información técnica leída del texto (idiomas, audio, origen, plataforma…). */
+    val info: ParsedStream,
+    /** Idioma principal según la preferencia (para ordenar). */
     val language: StreamLanguage?,
-    val is4k: Boolean,
-    val resolution: String?,
-    val sizeGb: Double?,
+    val preferred: Boolean,
 )
-
-data class RankedStream(val option: StreamOption, val info: StreamInfo, val preferred: Boolean)
 
 data class RankedStreams(val streams: List<RankedStream>, val hiddenOversized: Int)
 
@@ -27,47 +26,24 @@ data class RankedStreams(val streams: List<RankedStream>, val hiddenOversized: I
 @Singleton
 class StreamRanker @Inject constructor(private val settings: SettingsRepository) {
 
-    private val sizeRegex = Regex("""(\d+(?:[.,]\d+)?)\s*(GB|GiB|MB|MiB|TB)\b""", RegexOption.IGNORE_CASE)
-    private val latino = Regex(
-        """(?i)\b(latino|latin[oa]?\s*americano|lat|latam|es[-_]?mx|es[-_]?la|spa[-_]?lat|castellano\s*latino)\b|🇲🇽|🇦🇷|🇨🇴"""
-    )
-    private val castellano = Regex("""(?i)\b(castellano|castilian|es[-_]?es|spain)\b|🇪🇸""")
-    private val spanishGeneric = Regex("""(?i)\b(spanish|español|espanol|spa|esp)\b""")
-    private val english = Regex("""(?i)\b(english|eng)\b|🇬🇧|🇺🇸""")
-    private val res4k = Regex("""(?i)\b(2160p|4k|uhd)\b""")
-    private val resOther = Regex("""(?i)\b(1080p|720p|480p)\b""")
-
-    fun parse(o: StreamOption): StreamInfo {
-        val text = listOfNotNull(o.title, o.description, o.filename).joinToString(" ")
-        val lang = when {
-            latino.containsMatchIn(text) -> StreamLanguage.LATINO
-            castellano.containsMatchIn(text) -> StreamLanguage.CASTELLANO
-            // "Spanish" sin más: en la práctica suele ser latino o dual; se trata como latino débil
-            spanishGeneric.containsMatchIn(text) -> StreamLanguage.LATINO
-            english.containsMatchIn(text) -> StreamLanguage.ENGLISH
-            else -> null
-        }
-        val size = sizeRegex.findAll(text).lastOrNull()?.let { m ->
-            val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return@let null
-            when (m.groupValues[2].uppercase()) {
-                "MB", "MIB" -> n / 1024.0
-                "TB" -> n * 1024.0
-                else -> n
-            }
-        }
-        val is4k = res4k.containsMatchIn(text)
-        return StreamInfo(lang, is4k, if (is4k) "4K" else resOther.find(text)?.value?.lowercase(), size)
+    private fun languageOf(p: ParsedStream, pref: StreamLanguage): StreamLanguage? {
+        val map = mapOf("Latino" to StreamLanguage.LATINO, "Castellano" to StreamLanguage.CASTELLANO, "Inglés" to StreamLanguage.ENGLISH)
+        val found = p.languages.mapNotNull { map[it] }
+        // Si el stream trae el idioma preferido entre varios, cuenta como preferido
+        return if (pref in found) pref else found.firstOrNull()
     }
 
     suspend fun rank(options: List<StreamOption>): RankedStreams {
         val s = settings.current()
         var hidden = 0
         val ranked = options.mapNotNull { o ->
-            val info = parse(o)
-            val oversized = s.max4kSizeGb > 0 && info.is4k && (info.sizeGb ?: 0.0) > s.max4kSizeGb
+            val info = StreamParser.parse(o.title, o.description, o.filename)
+            val is4k = info.resolution == "4K"
+            val oversized = s.max4kSizeGb > 0 && is4k && (info.sizeGb ?: 0.0) > s.max4kSizeGb
             if (oversized && s.hideOversized) { hidden++; return@mapNotNull null }
-            val preferred = s.streamLanguage != StreamLanguage.NONE && info.language == s.streamLanguage
-            RankedStream(o, info, preferred) to oversized
+            val lang = languageOf(info, s.streamLanguage)
+            val preferred = s.streamLanguage != StreamLanguage.NONE && lang == s.streamLanguage
+            RankedStream(o, info, lang, preferred) to oversized
         }
             // Orden estable: idioma preferido primero, los que se pasan de tamaño al final
             .sortedWith(compareBy({ !it.first.preferred }, { it.second }))
