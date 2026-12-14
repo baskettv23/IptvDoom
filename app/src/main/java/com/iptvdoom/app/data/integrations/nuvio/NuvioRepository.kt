@@ -126,6 +126,22 @@ class NuvioRepository @Inject constructor(
 
     suspend fun setEnabled(p: NuvioPluginEntity, enabled: Boolean) = dao.upsertPlugin(p.copy(enabled = enabled))
 
+    /**
+     * Asegura el repositorio de plugins latinos (Cinecalidad, SoloLatino,
+     * Embed69, PelisPlus…) y deja activado Cinecalidad.
+     */
+    suspend fun ensureLatinoPlugins(): String {
+        val have = dao.repos().firstOrNull { it.url.equals(LATINO_REPO, true) }
+        val msg = if (have == null) addRepo(LATINO_REPO) else "${have.name}: ya instalado"
+        val cine = dao.pluginsOf(LATINO_REPO).filter { it.pluginId.contains("cinecalidad", true) || it.name.contains("cinecalidad", true) }
+        cine.filter { !it.enabled }.forEach { dao.upsertPlugin(it.copy(enabled = true)) }
+        return msg + if (cine.isNotEmpty()) " · Cinecalidad activado" else " · (el repositorio no trae Cinecalidad ahora mismo)"
+    }
+
+    companion object {
+        const val LATINO_REPO = "https://raw.githubusercontent.com/adrianjael/pluggin-latino/refs/heads/main/manifest.json"
+    }
+
     /** Traduce un id de ficha a (tmdbId, temporada, episodio). */
     suspend fun resolveIds(type: String, id: String): Triple<String, Int?, Int?> {
         val parts = id.split(':')

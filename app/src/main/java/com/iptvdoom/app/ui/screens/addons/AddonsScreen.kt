@@ -65,6 +65,7 @@ class AddonsViewModel @Inject constructor(
     val repo: AddonRepository,
     private val torrentio: TorrentioPreset,
     private val comet: CometPreset,
+    private val nuvio: com.iptvdoom.app.data.integrations.nuvio.NuvioRepository,
     private val client: StremioClient,
     private val settings: SettingsRepository,
 ) : ViewModel() {
@@ -121,7 +122,7 @@ class AddonsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val (presets, missing) = comet.buildAll()
-                removeExisting("comet.elfhosted.com")
+                CometPreset.OLD_HOSTS.forEach { removeExisting(it) }
                 val done = presets.map { p ->
                     val name = "Comet" + (p.debrid?.let { " · ${it.short}" } ?: "")
                     runCatching {
@@ -136,7 +137,10 @@ class AddonsViewModel @Inject constructor(
                         if (warning != null) "⚠ $name instalado, pero avisa: $warning" else "✔ $name"
                     }.getOrElse { "✘ $name: ${it.toUserMessage()}" }
                 }
-                done + missing.map { "Sin clave de $it: añádela en Servicios para su instancia" }
+                // Cinecalidad no es un indexador de Comet: llega con el plugin latino de Nuvio
+                val latino = runCatching { "✔ Plugins latinos · " + nuvio.ensureLatinoPlugins() }
+                    .getOrElse { "✘ Plugins latinos (Cinecalidad): ${it.toUserMessage()}" }
+                done + latino + missing.map { "Sin clave de $it: añádela en Servicios para su instancia" }
             }.onSuccess { onResult(it.joinToString("\n")) }
                 .onFailure { onResult(it.toUserMessage()) }
             _busy.value = false
@@ -222,7 +226,7 @@ fun AddonsScreen(main: MainViewModel) {
                         Text("Configurar Torrentio$debridSuffix (latino, 4K ≤ tamaño máx.)")
                     }
                     Button(onClick = { vm.installComet(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
-                        Text("Configurar Comet$debridSuffix (latino, tamaño máx.)")
+                        Text("Configurar Comet$debridSuffix (latino + Cinecalidad)")
                     }
                     Text(
                         "Ambos usan la clave de Real-Debrid (o TorBox) guardada en Servicios. Además, la app siempre pone primero " +

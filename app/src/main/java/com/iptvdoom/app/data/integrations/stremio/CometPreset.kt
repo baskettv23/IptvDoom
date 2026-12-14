@@ -14,7 +14,11 @@ import javax.inject.Singleton
 /**
  * Genera la URL de Comet ya configurada. Comet lee su configuración (modelo
  * ConfigModel) como JSON codificado en base64 dentro de la ruta:
- *   https://comet.elfhosted.com/<base64(JSON)>/manifest.json
+ *   https://comet.feels.legal/<base64(JSON)>/manifest.json
+ * Formato actual de Comet: lista "debridServices" [{service, apiKey}],
+ * "enableTorrent", idiomas RTN (required/allowed/exclude/preferred) y
+ * "options". Si la configuración no es válida Comet usa la de por defecto
+ * sin avisar, por eso se envían exactamente los campos de su web.
  * Los idiomas siguen RTN (códigos ISO de 2 letras): "la" = español latino,
  * "es" = español. Todos los campos no indicados usan los valores por defecto.
  */
@@ -25,7 +29,13 @@ class CometPreset @Inject constructor(
 ) {
     data class Result(val url: String, val debrid: ChosenDebrid?)
 
-    private val instance = "https://comet.elfhosted.com"
+    companion object {
+        const val INSTANCE = "https://comet.feels.legal"
+        /** Instancias anteriores que se sustituyen al reconfigurar. */
+        val OLD_HOSTS = listOf("comet.elfhosted.com", "comet.feels.legal")
+    }
+
+    private val instance = INSTANCE
 
     /** Una configuración por cada debrid elegido. */
     suspend fun buildAll(): Pair<List<Result>, List<String>> {
@@ -49,22 +59,39 @@ class CometPreset @Inject constructor(
         }
         val key = chosen?.key.orEmpty()
 
+        val debrids = JSONArray()
+        if (service != "torrent" && key.isNotBlank()) debrids.put(JSONObject().put("service", service).put("apiKey", key))
         val config = JSONObject()
+            .put("maxResultsPerResolution", 0)
+            // maxSize en bytes (0 = sin límite); el límite solo-4K lo afina la app
+            .put("maxSize", if (s.max4kSizeGb > 0) s.max4kSizeGb.toDouble() * 1073741824.0 else 0.0)
             .put("cachedOnly", false)
+            .put("sortCachedUncachedTogether", false)
             .put("removeTrash", true)
             .put("resultFormat", JSONArray(listOf("all")))
-            .put("maxResultsPerResolution", 0)
-            // maxSize en bytes (0 = sin límite); el límite solo-4K lo aplica la app
-            .put("maxSize", if (s.max4kSizeGb > 0) s.max4kSizeGb.toLong() * 1024 * 1024 * 1024 else 0L)
-            .put("debridService", service)
-            .put("debridApiKey", key)
+            .put("debridServices", debrids)
+            // Sin debrid: torrents directos
+            .put("enableTorrent", debrids.length() == 0)
+            .put("deduplicateStreams", true)
+            .put("scrapeDebridAccountTorrents", false)
             .put("debridStreamProxyPassword", "")
             .put(
                 "languages",
                 JSONObject()
                     .put("required", JSONArray())
+                    .put("allowed", JSONArray())
                     .put("exclude", JSONArray())
+                    // Latino primero, luego español
                     .put("preferred", JSONArray(preferred)),
+            )
+            .put("resolutions", JSONObject())
+            .put(
+                "options",
+                JSONObject()
+                    .put("remove_ranks_under", -10000000000.0)
+                    .put("allow_english_in_languages", false)
+                    // Muchos estrenos latinos no indican idioma: no se quitan
+                    .put("remove_unknown_languages", false),
             )
         return Result("$instance/${encode(config.toString())}/manifest.json", chosen)
     }
