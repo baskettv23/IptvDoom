@@ -36,7 +36,7 @@ import com.iptvdoom.app.data.db.entity.ReminderEntity
         ReminderEntity::class, LockedGroupEntity::class, RecordingEntity::class,
         MetadataCacheEntity::class, AddonEntity::class, NuvioRepoEntity::class, NuvioPluginEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -63,6 +63,14 @@ abstract class AppDatabase : RoomDatabase() {
                         "`runtimeMinutes` INTEGER, `imdbId` TEXT, `tmdbId` INTEGER, `source` TEXT NOT NULL, " +
                         "`fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))"
                 )
+            }
+        }
+
+        /** v4 → v5: índices para cargar películas y series al instante. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channels_playlistId_type_sortOrder` ON `channels` (`playlistId`, `type`, `sortOrder`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channels_playlistId_type_groupTitle_sortOrder` ON `channels` (`playlistId`, `type`, `groupTitle`, `sortOrder`)")
             }
         }
 

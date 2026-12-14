@@ -66,6 +66,21 @@ interface ChannelDao {
         country: String?, language: String?,
     ): Flow<List<ChannelEntity>>
 
+    /** Primera página (lo que cabe en pantalla) para mostrar algo al instante. */
+    @Query(
+        """SELECT * FROM channels
+           WHERE playlistId = :playlistId AND type = :type
+             AND (:group IS NULL OR groupTitle = :group)
+             AND (:query = '' OR name LIKE '%' || :query || '%')
+             AND (:country IS NULL OR country = :country)
+             AND (:language IS NULL OR language = :language)
+           ORDER BY sortOrder LIMIT :limit"""
+    )
+    suspend fun channelsPage(
+        playlistId: Long, type: String, group: String?, query: String,
+        country: String?, language: String?, limit: Int,
+    ): List<ChannelEntity>
+
     @Query(
         """SELECT c.* FROM channels c INNER JOIN favorites f ON c.`key` = f.channelKey
            WHERE (:type IS NULL OR c.type = :type) ORDER BY f.addedAt DESC"""

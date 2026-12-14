@@ -8,6 +8,7 @@ import com.iptvdoom.app.domain.model.Channel
 import com.iptvdoom.app.domain.model.ContentType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.emitAll
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,19 @@ class ChannelRepository @Inject constructor(db: AppDatabase) {
     ): Flow<List<Channel>> =
         channels.observeChannels(playlistId, type.name, group, query.trim(), country, language)
             .map { list -> list.map { it.toDomain() } }
+
+    /**
+     * Igual que [channels], pero primero emite una página corta (muy rápida) y
+     * después la lista completa: la pantalla nunca queda en "Cargando".
+     */
+    fun channelsFast(
+        playlistId: Long, type: ContentType, group: String?, query: String,
+        country: String?, language: String?,
+    ): Flow<List<Channel>> = kotlinx.coroutines.flow.flow {
+        val first = channels.channelsPage(playlistId, type.name, group, query.trim(), country, language, FIRST_PAGE)
+        if (first.size >= FIRST_PAGE) emit(first.map { it.toDomain() })
+        emitAll(channels(playlistId, type, group, query, country, language))
+    }
 
     fun favorites(type: ContentType?): Flow<List<Channel>> =
         channels.observeFavorites(type?.name).map { l -> l.map { it.toDomain() } }
@@ -84,4 +98,6 @@ class ChannelRepository @Inject constructor(db: AppDatabase) {
     }
 
     suspend fun isGroupLocked(playlistId: Long, group: String) = locked.isLocked(playlistId, group)
+
+    companion object { private const val FIRST_PAGE = 120 }
 }

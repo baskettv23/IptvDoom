@@ -46,6 +46,9 @@ data class PlaylistEntity(
         Index("playlistId"),
         Index(value = ["playlistId", "type", "groupTitle"]),
         Index("tvgId"),
+        // Para abrir Películas/Series al instante (filtro + orden sin recorrer toda la tabla)
+        Index(value = ["playlistId", "type", "sortOrder"]),
+        Index(value = ["playlistId", "type", "groupTitle", "sortOrder"]),
     ]
 )
 data class ChannelEntity(

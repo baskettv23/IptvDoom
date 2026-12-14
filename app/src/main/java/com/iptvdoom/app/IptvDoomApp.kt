@@ -56,8 +56,8 @@ class IptvDoomApp : Application(), Configuration.Provider, ImageLoaderFactory {
     /** Coil con caché en disco para logos (importante en TV con muchos canales). */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient(okHttp)
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("logos")).maxSizeBytes(100L * 1024 * 1024).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("logos")).maxSizeBytes(600L * 1024 * 1024).build() }
         .crossfade(true)
         .respectCacheHeaders(false)
         .build()
