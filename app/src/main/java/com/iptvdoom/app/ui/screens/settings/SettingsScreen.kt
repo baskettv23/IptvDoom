@@ -177,7 +177,7 @@ fun SettingsScreen(main: MainViewModel) {
         }
         item { Toggle("Animaciones", "Transiciones y efectos de foco", s.animations) { v -> vm.update { setAnimations(v) } } }
         item { Toggle("Fondo de películas", "Imágenes de películas que cambian solas detrás de los menús", s.movieBackdrop) { v -> vm.update { setMovieBackdrop(v) } } }
-        item { Toggle("Intro de cine al abrir", "Animación de arranque (≈3 s, se salta con cualquier tecla)", s.showIntro) { v -> vm.update { setShowIntro(v) } } }
+        item { Toggle("Intro de cine al abrir", "Estreno de cine con sonido (≈9 s, se salta con cualquier tecla)", s.showIntro) { v -> vm.update { setShowIntro(v) } } }
 
         item { Section("Reproductor") }
         item {
