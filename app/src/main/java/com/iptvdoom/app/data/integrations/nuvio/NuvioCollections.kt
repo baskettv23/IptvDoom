@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.iptvdoom.app.data.integrations.ContentHub
 import com.iptvdoom.app.data.integrations.tmdb.TmdbProvider
+import com.iptvdoom.app.data.integrations.trakt.TraktService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import com.iptvdoom.app.domain.integrations.MetaPreview
 import com.iptvdoom.app.util.AppException
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,6 +63,7 @@ data class NuvioSource(
     val type: String,
     val tmdbSourceType: String?,
     val tmdbId: String?,
+    val traktListId: String?,
     val sortBy: String?,
     val filters: Map<String, String>,
     val addonId: String?,
@@ -77,6 +82,7 @@ class NuvioCollectionsRepository @Inject constructor(
     private val tmdb: TmdbProvider,
     private val hub: ContentHub,
     private val client: OkHttpClient,
+    private val trakt: TraktService,
 ) {
     private val file get() = File(context.filesDir, "nuvio_collections.json")
     private val lock = Mutex()
@@ -148,6 +154,7 @@ class NuvioCollectionsRepository @Inject constructor(
      */
     suspend fun items(source: NuvioSource, page: Int = 1): List<MetaPreview> {
         if (source.addonId != null || source.catalogId != null) return addonItems(source, page)
+        if (source.provider == "trakt") return traktItems(source, page)
         if (source.provider != "tmdb") return emptyList()
         if (!tmdb.isConfigured()) throw AppException("Estas colecciones vienen de TMDb: añade tu clave de TMDb en Servicios.")
         val tv = source.type == "series"
@@ -159,8 +166,14 @@ class NuvioCollectionsRepository @Inject constructor(
             else -> tmdb.request("/discover/$kind", discoverParams(source, tv, page))
         } ?: return emptyList()
         val arr = json.optJSONArray("results") ?: json.optJSONArray("items") ?: json.optJSONArray("parts") ?: JSONArray()
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { r ->
-            val id = r.optInt("id").takeIf { it > 0 } ?: return@mapNotNull null
+        var rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        // Sagas de TMDb: en orden de estreno (TMDb no las ordena)
+        if (json.has("parts")) rows = rows.sortedBy { it.optString("release_date").ifBlank { "9999" } }
+        return rows.mapNotNull { r -> toMeta(r, tv) }
+    }
+
+    private fun toMeta(r: JSONObject, tv: Boolean): MetaPreview? = run {
+            val id = r.optInt("id").takeIf { it > 0 } ?: return@run null
             // En listas mezcladas cada elemento trae su propio media_type
             val isTv = when (r.optString("media_type")) { "tv" -> true; "movie" -> false; else -> tv }
             val date = r.optString(if (isTv) "first_air_date" else "release_date")
@@ -174,6 +187,25 @@ class NuvioCollectionsRepository @Inject constructor(
                 releaseInfo = date.take(4).takeIf { it.length == 4 },
                 rating = r.optDouble("vote_average").takeIf { !it.isNaN() && it > 0 }?.let { String.format("%.1f", it) },
             )
+    }
+
+    /** Lista pública de Trakt: ids de Trakt y ficha de cada título desde TMDb. */
+    private suspend fun traktItems(source: NuvioSource, page: Int): List<MetaPreview> {
+        val listId = source.traktListId ?: return emptyList()
+        if (!tmdb.isConfigured()) return emptyList()
+        val ids = runCatching { trakt.publicListTmdbIds(listId, page) }.getOrElse {
+            // Sin Client ID de Trakt la fila simplemente no se muestra
+            if (page == 1) return emptyList() else throw it
+        }
+        return coroutineScope {
+            ids.map { (id, tv) ->
+                async {
+                    runCatching {
+                        tmdb.request("/${if (tv) "tv" else "movie"}/$id", mapOf("language" to language))
+                            ?.let { toMeta(it, tv) }
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
         }
     }
 
@@ -312,6 +344,7 @@ class NuvioCollectionsRepository @Inject constructor(
             type = if (media == "TV" || media == "SERIES" || media == "SHOW") "series" else "movie",
             tmdbSourceType = s.str("tmdbSourceType"),
             tmdbId = s.str("tmdbId"),
+            traktListId = s.str("traktListId"),
             sortBy = s.str("sortBy"),
             filters = fm,
             addonId = s.str("addonId"),

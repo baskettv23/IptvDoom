@@ -223,4 +223,19 @@ class TraktService @Inject constructor(
             arr.optJSONObject(it)?.optJSONObject("movie")?.optJSONObject("ids")?.optInt("tmdb", 0)?.takeIf { id -> id > 0 }
         }.toSet()
     }
+
+    /**
+     * Ids de TMDb de una lista pública de Trakt (colecciones de Nuvio).
+     * Solo necesita el Client ID, no iniciar sesión.
+     */
+    suspend fun publicListTmdbIds(listId: String, page: Int): List<Pair<Int, Boolean>> {
+        val resp = http.execute(id, builder("/lists/$listId/items?page=$page&limit=40", auth = false).build())
+        if (resp.code !in 200..299) throw mapError(resp)
+        val arr = JSONArray(resp.body.ifBlank { "[]" })
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { o ->
+            val tv = o.optString("type") == "show"
+            val obj = o.optJSONObject(if (tv) "show" else "movie") ?: return@mapNotNull null
+            obj.optJSONObject("ids")?.optInt("tmdb", 0)?.takeIf { it > 0 }?.let { it to tv }
+        }
+    }
 }

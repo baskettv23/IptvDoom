@@ -75,6 +75,13 @@ import javax.inject.Inject
 /** Colección International Cinema (Kaptain) guardada en el repo, rama colecciones. */
 const val BUILT_IN_URL = "https://raw.githubusercontent.com/baskettv23/iptvdoom/colecciones/international-cinema.json"
 
+/** Colecciones listas para un clic (rama colecciones del repo). */
+val BUILT_IN = listOf(
+    "International Cinema" to BUILT_IN_URL,
+    "Film Collections" to "https://raw.githubusercontent.com/baskettv23/iptvdoom/colecciones/film-collections.json",
+    "Streaming Services" to "https://raw.githubusercontent.com/baskettv23/iptvdoom/colecciones/streaming-services.json",
+)
+
 @HiltViewModel
 class CollectionsViewModel @Inject constructor(private val repo: NuvioCollectionsRepository) : ViewModel() {
     val collections: StateFlow<List<NuvioCollection>?> = repo.collections
@@ -107,6 +114,7 @@ class CollectionsViewModel @Inject constructor(private val repo: NuvioCollection
  * con portada (y GIF al enfocar en la TV). Se importan desde un archivo
  * .json o un enlace, porque el JSON completo no cabe en el portapapeles.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> Unit) {
     val vm: CollectionsViewModel = hiltViewModel()
@@ -140,12 +148,21 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
             list == null -> LoadingBox()
             list.isEmpty() -> EmptyState(
                 "Sin colecciones",
-                "Toca International Cinema para añadirla con un clic, o importa otro archivo o enlace.",
+                "Toca una colección para añadirla con un clic, o importa otro archivo o enlace.",
             ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BUILT_IN.forEach { (name, link) ->
+                        Button(onClick = { vm.importUrl(link) }, modifier = Modifier.tvFocus()) { Text(name) }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { vm.importUrl(BUILT_IN_URL) }, modifier = Modifier.tvFocus()) { Text("International Cinema") }
                     OutlinedButton(onClick = openPicker, modifier = Modifier.tvFocus()) { Text("Importar archivo") }
                     OutlinedButton(onClick = { askUrl = true }, modifier = Modifier.tvFocus()) { Text("Desde enlace") }
+                }
                 }
             }
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -162,8 +179,14 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
             onDismissRequest = { askUrl = false },
             title = { Text("Importar desde enlace") },
             text = {
-                OutlinedTextField(url, { url = it }, label = { Text("URL del JSON (GitHub raw, Pastebin raw…)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Listas para un clic:", style = MaterialTheme.typography.labelLarge)
+                    BUILT_IN.forEach { (name, link) ->
+                        OutlinedButton(onClick = { askUrl = false; vm.importUrl(link) }, modifier = Modifier.fillMaxWidth().tvFocus()) { Text(name) }
+                    }
+                    OutlinedTextField(url, { url = it }, label = { Text("U otra URL del JSON") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
             },
             confirmButton = {
                 TextButton(onClick = { askUrl = false; vm.importUrl(url) }, enabled = url.startsWith("http")) { Text("Importar") }
