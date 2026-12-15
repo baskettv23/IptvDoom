@@ -12,6 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import com.iptvdoom.app.ui.screens.sagas.SagaDetailScreen
@@ -143,9 +146,11 @@ private fun RailItem(label: String, icon: ImageVector, color: Color, selected: B
 
 /** Destinos principales de la app. */
 enum class Dest(val route: String, val label: String, val icon: ImageVector, val color: Long = 0xFFB0BEC5) {
+    HOME("home", "Inicio", Icons.Default.Home, 0xFFE8C26A),
     LIVE("live", "En vivo", Icons.Default.LiveTv, 0xFFFF5252),
     MOVIES("movies", "Películas", Icons.Default.Movie, 0xFFFFB300),
     SERIES("series", "Series", Icons.Default.Theaters, 0xFF7C4DFF),
+    ROULETTE("roulette", "¿Qué veo hoy?", Icons.Default.Casino, 0xFFFFD54F),
     SAGAS("sagas", "Sagas", Icons.Default.CollectionsBookmark, 0xFFFF9100),
     COLLECTIONS("collections", "Colecciones", Icons.Default.ViewModule, 0xFFFFAB40),
     GUIDE("guide", "Guía", Icons.Default.ViewTimeline, 0xFF00E5FF),
@@ -158,12 +163,13 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     ADDONS("addons", "Addons", Icons.Default.Widgets, 0xFFB2FF59),
     PLUGINS("plugins", "Plugins Nuvio", Icons.Default.Hub, 0xFFEA80FC),
     SERVICES("services", "Servicios", Icons.Default.Extension, 0xFF64FFDA),
+    PROFILES("profiles", "Perfiles", Icons.Default.Face, 0xFFFF8A65),
     SETTINGS("settings", "Ajustes", Icons.Default.Settings, 0xFFCFD8DC),
     MORE("more", "Más", Icons.Default.Menu, 0xFFCFD8DC),
 }
 
 private val railDests = Dest.entries.filter { it != Dest.MORE && it != Dest.RECORDINGS }
-private val bottomDests = listOf(Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.GUIDE, Dest.MORE)
+private val bottomDests = listOf(Dest.HOME, Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.MORE)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -283,10 +289,28 @@ fun AppRoot(vm: MainViewModel) {
                         OfflineBanner(!online)
                         NavHost(
                             navController = nav,
-                            startDestination = Dest.LIVE.route,
+                            startDestination = Dest.HOME.route,
                             enterTransition = { fadeIn() },
                             exitTransition = { fadeOut() },
                         ) {
+                            composable(Dest.HOME.route) {
+                                com.iptvdoom.app.ui.screens.home.HomeScreen(
+                                    vm,
+                                    onOpen = { type, id -> nav.navigate("addonDetail/${android.net.Uri.encode(type)}/${android.net.Uri.encode(id)}") },
+                                    onRoulette = { nav.navigate(Dest.ROULETTE.route) },
+                                    onProfiles = { nav.navigate(Dest.PROFILES.route) },
+                                    onServices = { nav.navigateTop(Dest.SERVICES.route) },
+                                )
+                            }
+                            composable(Dest.ROULETTE.route) {
+                                com.iptvdoom.app.ui.screens.home.RouletteScreen(
+                                    onBack = { nav.popBackStack() },
+                                    onOpen = { type, id -> nav.navigate("addonDetail/${android.net.Uri.encode(type)}/${android.net.Uri.encode(id)}") },
+                                )
+                            }
+                            composable(Dest.PROFILES.route) {
+                                com.iptvdoom.app.ui.screens.home.ProfilesScreen(vm.profiles, onDone = { nav.popBackStack() })
+                            }
                             composable(Dest.LIVE.route) { BrowseScreen(ContentType.LIVE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
                             composable(Dest.MOVIES.route) { BrowseScreen(ContentType.MOVIE, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }
                             composable(Dest.SERIES.route) { BrowseScreen(ContentType.SERIES, vm, onAddPlaylist = { nav.navigateTop(Dest.PLAYLISTS.route) }) }

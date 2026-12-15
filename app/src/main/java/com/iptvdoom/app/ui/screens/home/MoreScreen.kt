@@ -38,7 +38,7 @@ import com.iptvdoom.app.ui.navigation.Dest
  */
 @Composable
 fun MoreScreen(onOpen: (Dest) -> Unit, onUpdate: () -> Unit) {
-    val bottom = setOf(Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.GUIDE, Dest.MORE)
+    val bottom = setOf(Dest.HOME, Dest.LIVE, Dest.MOVIES, Dest.SERIES, Dest.MORE)
     val dests = Dest.entries.filter { it !in bottom }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),

@@ -43,6 +43,13 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     // La app se compone y carga por debajo: la intro no bloquea el inicio
                     AppRoot(vm)
+                    // "¿Quién está viendo?" al abrir, si hay más de un perfil
+                    val profileList by vm.profiles.profiles.collectAsState()
+                    val profilesReady by vm.profiles.ready.collectAsState()
+                    var profileAsked by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+                    if (!introPending && profilesReady && !profileAsked && profileList.size > 1) {
+                        com.iptvdoom.app.ui.screens.home.ProfilesScreen(vm.profiles, onDone = { profileAsked = true })
+                    }
                     when {
                         !introPending -> Unit
                         // Ajustes aún cargando (milisegundos): negro para no mostrar un parpadeo

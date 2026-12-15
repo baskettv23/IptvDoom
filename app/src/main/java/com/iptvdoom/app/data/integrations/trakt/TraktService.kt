@@ -238,4 +238,28 @@ class TraktService @Inject constructor(
             obj.optJSONObject("ids")?.optInt("tmdb", 0)?.takeIf { it > 0 }?.let { it to tv }
         }
     }
+
+    /**
+     * "Continuar viendo" de Trakt (lo empezado en cualquier dispositivo):
+     * tipo ("movie"/"series"), id de TMDb (de la serie en episodios), % y etiqueta.
+     */
+    suspend fun playbackProgress(): List<TraktProgress> {
+        if (!isConnected()) return emptyList()
+        val arr = JSONArray(authed("/sync/playback?limit=20").body.ifBlank { "[]" })
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { o ->
+            val pct = o.optDouble("progress", 0.0).toFloat()
+            if (o.optString("type") == "episode") {
+                val show = o.optJSONObject("show") ?: return@mapNotNull null
+                val ep = o.optJSONObject("episode")
+                val tmdb = show.optJSONObject("ids")?.optInt("tmdb", 0)?.takeIf { it > 0 } ?: return@mapNotNull null
+                TraktProgress("series", tmdb, pct, show.optString("title") + (ep?.let { " · T${it.optInt("season")}E${it.optInt("number")}" } ?: ""))
+            } else {
+                val movie = o.optJSONObject("movie") ?: return@mapNotNull null
+                val tmdb = movie.optJSONObject("ids")?.optInt("tmdb", 0)?.takeIf { it > 0 } ?: return@mapNotNull null
+                TraktProgress("movie", tmdb, pct, movie.optString("title"))
+            }
+        }.distinctBy { it.type to it.tmdbId }
+    }
 }
+
+data class TraktProgress(val type: String, val tmdbId: Int, val percent: Float, val label: String)

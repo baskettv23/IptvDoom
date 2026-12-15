@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -70,14 +72,36 @@ fun SearchScreen(main: MainViewModel) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
+    // Búsqueda por voz (micrófono del control o del celular)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { vm.query.value = it }
+    }
+    val startVoice = {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-419")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Di qué quieres ver")
+        try { voice.launch(i) } catch (e: android.content.ActivityNotFoundException) {
+            main.message("Este dispositivo no tiene reconocimiento de voz")
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        OutlinedTextField(
-            value = query, onValueChange = { vm.query.value = it },
-            singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
-            placeholder = { Text("Canal, película o serie…") },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            shape = RoundedCornerShape(24.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query, onValueChange = { vm.query.value = it },
+                singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text("Canal, película o serie…") },
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                shape = RoundedCornerShape(24.dp),
+            )
+            androidx.compose.material3.FilledIconButton(
+                onClick = startVoice, modifier = Modifier.padding(start = 10.dp).size(54.dp).tvFocus(androidx.compose.foundation.shape.CircleShape, 1.1f),
+            ) { Icon(Icons.Default.Mic, "Buscar por voz") }
+        }
         if (query.trim().length >= 2 && results.isEmpty()) {
             EmptyState("Sin resultados", "No hay coincidencias para «$query».")
         }

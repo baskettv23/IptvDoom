@@ -142,6 +142,11 @@ class MainViewModel @Inject constructor(
     private suspend fun withParentalCheck(playlistId: Long, group: String?, name: String?, action: () -> Unit) {
         val s = settingsRepo.current()
         val adult = s.blockAdult && (AdultFilter.isAdult(group) || AdultFilter.isAdult(name))
+        // Perfil infantil: lo adulto no se abre nunca, haya o no PIN
+        if (profiles.active.value?.kids == true && (AdultFilter.isAdult(group) || AdultFilter.isAdult(name))) {
+            message("🔒 No disponible en el perfil infantil")
+            return
+        }
         val locked = s.parentalEnabled && !parental.unlockedThisSession &&
             (adult || (group != null && channels.isGroupLocked(playlistId, group)))
         if (locked) _pinRequest.value = action else action()
