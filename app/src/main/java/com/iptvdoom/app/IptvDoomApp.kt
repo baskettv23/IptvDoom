@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
+const val CRASH_FILE = "last_crash.txt"
+
 @HiltAndroidApp
 class IptvDoomApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
@@ -35,6 +37,17 @@ class IptvDoomApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Si la app se cierra por un error, se guarda para mostrarlo al volver a abrirla
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                java.io.File(filesDir, CRASH_FILE).writeText(
+                    "IptvDoom ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
+                        android.util.Log.getStackTraceString(e).take(6000)
+                )
+            }
+            previous?.uncaughtException(t, e)
+        }
         createNotificationChannels()
         appScope.launch {
             // Grabaciones que quedaron a medias si el proceso murió

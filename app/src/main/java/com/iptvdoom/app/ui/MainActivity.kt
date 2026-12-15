@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showLastCrash()
         enableEdgeToEdge()
         setContent {
             val settings by vm.settings.collectAsState()
@@ -69,5 +70,26 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_PLAY_KEY = "play_key"
+    }
+
+    /** Muestra el error que cerró la app la última vez, con opción de compartirlo. */
+    private fun showLastCrash() {
+        val f = java.io.File(filesDir, com.iptvdoom.app.CRASH_FILE)
+        if (!f.exists()) return
+        val text = runCatching { f.readText() }.getOrDefault("")
+        f.delete()
+        if (text.isBlank()) return
+        runCatching {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("La app se cerró la última vez")
+                .setMessage("Comparte este error para poder arreglarlo:\n\n" + text.take(1500))
+                .setPositiveButton("Compartir") { _, _ ->
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    startActivity(android.content.Intent.createChooser(send, "Compartir error"))
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        }
     }
 }

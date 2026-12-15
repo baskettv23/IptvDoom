@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.iptvdoom.app.data.settings.BadgeKind
 import com.iptvdoom.app.data.settings.BadgeSettings
 import com.iptvdoom.app.data.settings.BadgeStyle
@@ -56,7 +58,9 @@ fun StreamBadge(text: String, kind: BadgeKind, cfg: BadgeSettings) {
     val neutral = cfg.colorOf(kind) == THEME_NEUTRAL
     val shape = RoundedCornerShape(cfg.shape.radiusDp.dp)
     val style = MaterialTheme.typography.labelLarge
-    val scaled = style.copy(fontSize = style.fontSize * cfg.size.scale, lineHeight = style.lineHeight * cfg.size.scale)
+    // Ojo: el tema no define lineHeight (Unspecified) y multiplicar Unspecified hace fallar la app
+    val fs = if (style.fontSize.isSpecified) style.fontSize * cfg.size.scale else (14 * cfg.size.scale).sp
+    val scaled = if (style.lineHeight.isSpecified) style.copy(fontSize = fs, lineHeight = style.lineHeight * cfg.size.scale) else style.copy(fontSize = fs)
     val padH = (6 * cfg.size.scale).dp
     val padV = (1 * cfg.size.scale).dp
     when (cfg.style) {
