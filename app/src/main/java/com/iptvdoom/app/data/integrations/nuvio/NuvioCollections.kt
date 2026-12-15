@@ -126,6 +126,17 @@ class NuvioCollectionsRepository @Inject constructor(
         return importText(text)
     }
 
+    /** Quita una carpeta por su posición (los ids de Nuvio pueden repetirse). */
+    suspend fun deleteFolder(collectionId: String, index: Int) = lock.withLock {
+        val all = readAll()
+        all.firstOrNull { it.optString("id") == collectionId }?.let { c ->
+            val folders = c.optJSONArray("folders") ?: return@let
+            if (index in 0 until folders.length()) folders.remove(index)
+        }
+        writeAll(all)
+        _collections.value = all.map(::parseCollection)
+    }
+
     suspend fun delete(id: String) = lock.withLock {
         val left = readAll().filter { it.optString("id") != id }
         writeAll(left)

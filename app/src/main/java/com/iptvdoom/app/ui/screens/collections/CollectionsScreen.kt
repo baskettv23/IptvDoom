@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -91,6 +95,7 @@ class CollectionsViewModel @Inject constructor(private val repo: NuvioCollection
     fun importUri(uri: Uri) = run { repo.importUri(uri) }
     fun importUrl(url: String) = run { repo.importUrl(url) }
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
+    fun deleteFolder(collectionId: String, index: Int) = viewModelScope.launch { repo.deleteFolder(collectionId, index) }
     fun clearMessage() { _message.value = null }
 }
 
@@ -107,6 +112,7 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
     val busy by vm.busy.collectAsState()
     var askUrl by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<NuvioCollection?>(null) }
+    var confirmFolder by remember { mutableStateOf<Triple<NuvioCollection, Int, NuvioFolder>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importUri(uri)
     }
@@ -136,7 +142,7 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
             }
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 items(list.sortedByDescending { it.pinned }.distinctBy { it.id }, key = { it.id }) { c ->
-                    CollectionRow(c, onOpen = { f -> onOpenFolder(c.id, f.id) }, onDelete = { confirmDelete = c })
+                    CollectionRow(c, onOpen = { f -> onOpenFolder(c.id, f.id) }, onDelete = { confirmDelete = c }, onDeleteFolder = { i, f -> confirmFolder = Triple(c, i, f) })
                 }
             }
         }
@@ -157,6 +163,15 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
             dismissButton = { TextButton(onClick = { askUrl = false }) { Text("Cancelar") } },
         )
     }
+    confirmFolder?.let { (c, i, f) ->
+        AlertDialog(
+            onDismissRequest = { confirmFolder = null },
+            title = { Text("Quitar carpeta") },
+            text = { Text("¿Quitar \"${f.title}\" de \"${c.title}\"? En Nuvio no se borra.") },
+            confirmButton = { TextButton(onClick = { vm.deleteFolder(c.id, i); confirmFolder = null }) { Text("Quitar") } },
+            dismissButton = { TextButton(onClick = { confirmFolder = null }) { Text("Cancelar") } },
+        )
+    }
     confirmDelete?.let { c ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -169,23 +184,37 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
 }
 
 @Composable
-private fun CollectionRow(c: NuvioCollection, onOpen: (NuvioFolder) -> Unit, onDelete: () -> Unit) {
+private fun CollectionRow(
+    c: NuvioCollection, onOpen: (NuvioFolder) -> Unit, onDelete: () -> Unit, onDeleteFolder: (Int, NuvioFolder) -> Unit,
+) {
     val isTv = rememberIsTv()
+    var editing by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(c.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("${c.folders.size} carpetas", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            IconButton(onClick = { editing = !editing }, modifier = Modifier.tvFocus()) {
+                Icon(if (editing) Icons.Default.Check else Icons.Default.Edit, if (editing) "Listo" else "Editar carpetas",
+                    tint = if (editing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
             IconButton(onClick = onDelete, modifier = Modifier.tvFocus()) { Icon(Icons.Default.Delete, "Quitar colección") }
         }
+        if (editing) Text(
+            "Toca una carpeta para quitarla. Toca ✓ cuando termines.",
+            color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(c.folders, key = { it.id }) { f -> FolderTile(f, if (isTv) 1f else 0.85f) { onOpen(f) } }
+            itemsIndexed(c.folders, key = { _, f -> f.id }) { i, f ->
+                FolderTile(f, if (isTv) 1f else 0.85f, editing) { if (editing) onDeleteFolder(i, f) else onOpen(f) }
+            }
         }
     }
 }
 
 /** Tile de carpeta: portada, GIF al enfocar y logo o nombre encima. */
 @Composable
-private fun FolderTile(f: NuvioFolder, scale: Float, onClick: () -> Unit) {
+private fun FolderTile(f: NuvioFolder, scale: Float, editing: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     val w = (if (f.landscape) 260 else 140) * scale
@@ -205,6 +234,14 @@ private fun FolderTile(f: NuvioFolder, scale: Float, onClick: () -> Unit) {
             Text(
                 f.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+            )
+        }
+        if (editing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            Icon(
+                Icons.Default.Close, "Quitar", tint = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.error).padding(4.dp),
             )
         }
     }
