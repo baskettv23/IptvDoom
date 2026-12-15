@@ -19,6 +19,8 @@ import com.iptvdoom.app.data.settings.AppTheme
 private data class Palette(val primary: Color, val secondary: Color, val background: Color, val surface: Color)
 
 private fun paletteFor(theme: AppTheme) = when (theme) {
+    // Dorado de cine, a juego con el logo y la intro
+    AppTheme.CINE -> Palette(Color(0xFFE8C26A), Color(0xFFFFB547), Color(0xFF0B0906), Color(0xFF18140D))
     AppTheme.DOOM -> Palette(Color(0xFFE53935), Color(0xFFFF6D00), Color(0xFF0B0B0E), Color(0xFF17151A))
     AppTheme.TOXIC -> Palette(Color(0xFF76FF03), Color(0xFF00E5FF), Color(0xFF0A0D0A), Color(0xFF141A14))
     AppTheme.OCEAN -> Palette(Color(0xFF2979FF), Color(0xFF00E5FF), Color(0xFF080B12), Color(0xFF121826))
@@ -37,7 +39,7 @@ private val AppTypography = Typography(
 )
 
 @Composable
-fun IptvDoomTheme(theme: AppTheme = AppTheme.DOOM, animations: Boolean = true, content: @Composable () -> Unit) {
+fun IptvDoomTheme(theme: AppTheme = AppTheme.CINE, animations: Boolean = true, content: @Composable () -> Unit) {
     val p = paletteFor(theme)
     // Transición suave al cambiar de tema
     val spec = tween<Color>(if (animations) 450 else 0)
@@ -59,8 +61,9 @@ fun IptvDoomTheme(theme: AppTheme = AppTheme.DOOM, animations: Boolean = true, c
         surfaceVariant = surface.copy(alpha = 1f).let { Color(it.red * 0.8f + 0.05f, it.green * 0.8f + 0.05f, it.blue * 0.8f + 0.06f) },
         onSurfaceVariant = Color(0xFFB8B8C0),
         surfaceContainer = surface,
-        surfaceContainerHigh = Color(0xFF221F26),
-        outline = Color(0xFF3A3640),
+        // Tonos derivados de la superficie del tema (antes fijos en violeta)
+        surfaceContainerHigh = Color((surface.red * 1.35f + 0.02f).coerceAtMost(1f), (surface.green * 1.35f + 0.02f).coerceAtMost(1f), (surface.blue * 1.35f + 0.02f).coerceAtMost(1f)),
+        outline = Color((surface.red * 2.2f + 0.04f).coerceAtMost(1f), (surface.green * 2.2f + 0.04f).coerceAtMost(1f), (surface.blue * 2.2f + 0.04f).coerceAtMost(1f)),
         error = Color(0xFFFF5252),
     )
     CompositionLocalProvider(LocalAnimations provides animations) {

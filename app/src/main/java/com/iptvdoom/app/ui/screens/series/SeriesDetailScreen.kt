@@ -94,8 +94,21 @@ class SeriesViewModel @Inject constructor(
     private val metadata: MetadataRepository,
     private val schedules: SeriesScheduleRepository,
     val buildRequest: BuildPlaybackRequestUseCase,
+    private val player: com.iptvdoom.app.player.PlayerManager,
 ) : ViewModel() {
     private val key: String = savedState["key"] ?: ""
+
+    /** Deja en cola el episodio siguiente (y así sucesivamente) para el reproductor. */
+    fun queueNext(s: SeriesState.Loaded, ep: com.iptvdoom.app.domain.model.Episode) {
+        val ordered = s.episodes.filter { it.season > 0 }.sortedWith(compareBy({ it.season }, { it.number }))
+        val i = ordered.indexOfFirst { it.id == ep.id }
+        val next = ordered.getOrNull(i + 1) ?: return
+        val curKey = buildRequest.forEpisode(s.series, ep, s.meta).key
+        player.queueNext(curKey, com.iptvdoom.app.player.NextUp("T${next.season}E${next.number}" + (next.title.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")) {
+            queueNext(s, next)
+            buildRequest.forEpisode(s.series, next, s.meta)
+        })
+    }
     private val _state = MutableStateFlow<SeriesState>(SeriesState.Loading)
     val state: StateFlow<SeriesState> = _state.asStateFlow()
 
@@ -188,7 +201,7 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         EpisodeRow(
                             ep,
                             airDate = ep.airDate ?: s.schedule?.airDate(ep.season, ep.number),
-                            onClick = { main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) },
+                            onClick = { vm.queueNext(s, ep); main.play(vm.buildRequest.forEpisode(s.series, ep, s.meta)) },
                             onAddons = {
                                 streamsVm.load(
                                     ListTitleQuery(

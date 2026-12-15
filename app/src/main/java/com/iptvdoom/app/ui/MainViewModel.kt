@@ -52,6 +52,8 @@ class MainViewModel @Inject constructor(
     private val player: PlayerManager,
     private val updater: AppUpdater,
     network: NetworkMonitor,
+    val cast: com.iptvdoom.app.data.cast.CastService,
+    val profiles: com.iptvdoom.app.data.profiles.ProfileRepository,
 ) : ViewModel() {
 
     /** Estado del actualizador (diálogo global). */
@@ -60,7 +62,26 @@ class MainViewModel @Inject constructor(
     init {
         // Comprobación silenciosa al abrir: solo avisa si hay versión nueva
         viewModelScope.launch { updater.check(silent = true) }
+        // Lo que manda un celular con "Enviar a la TV" se reproduce aquí
+        viewModelScope.launch {
+            cast.incoming.collect { req ->
+                message("📲 Recibido del celular: ${req.title}")
+                play(req)
+            }
+        }
     }
+
+    /** Envía la petición a una TV (lado celular). */
+    fun sendToTv(target: com.iptvdoom.app.data.cast.CastTarget, req: PlaybackRequest) {
+        viewModelScope.launch {
+            runCatching { cast.send(target, req) }
+                .onSuccess { message("Enviado a ${target.name} ▶") }
+                .onFailure { message(it.toUserMessage()) }
+        }
+    }
+
+    /** Reanuda algo de "Continuar viendo". */
+    fun resume(item: com.iptvdoom.app.data.profiles.ContinueItem) = play(item.request)
 
     fun checkUpdate() { viewModelScope.launch { updater.check(silent = false) } }
     fun downloadUpdate(release: ReleaseInfo) { viewModelScope.launch { updater.download(release) } }

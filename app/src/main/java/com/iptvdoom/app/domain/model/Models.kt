@@ -93,4 +93,7 @@ data class PlaybackRequest(
     val subtitle: String? = null,
     /** Identificadores para el seguimiento (Trakt); null = no se registra. */
     val tracking: com.iptvdoom.app.domain.integrations.TrackedItem? = null,
+    /** Ficha de origen (addonDetail/{type}/{id}) para volver desde "Continuar viendo". */
+    val detailType: String? = null,
+    val detailId: String? = null,
 )

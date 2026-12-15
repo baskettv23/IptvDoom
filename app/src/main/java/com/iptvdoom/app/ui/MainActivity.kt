@@ -22,6 +22,7 @@ import com.iptvdoom.app.data.settings.AppSettings
 import com.iptvdoom.app.ui.navigation.AppRoot
 import com.iptvdoom.app.ui.theme.IptvDoomTheme
 import dagger.hilt.android.AndroidEntryPoint
+import com.iptvdoom.app.ui.components.isTv
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showLastCrash()
+        if (isTv()) vm.cast.startReceiver()
         enableEdgeToEdge()
         setContent {
             val settings by vm.settings.collectAsState()
@@ -57,6 +59,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    // En la TV, mientras la app está abierta (también reproduciendo) se puede recibir del celular
+    override fun onDestroy() {
+        if (isFinishing) vm.cast.stopReceiver()
+        super.onDestroy()
     }
 
     private fun handleIntent(intent: Intent?) {

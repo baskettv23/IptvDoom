@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -185,6 +187,9 @@ fun PlayerScreen(
         if (resumedFrom != null && !ui.inPip) {
             ResumeChip(resumedFrom!!, onRestart = { vm.manager.restartFromBeginning() })
         }
+
+        // Saltar intro / siguiente episodio
+        if (!ui.inPip && request?.isLive == false) EpisodeAssist(vm, ui, player, request!!)
 
         resizeToast?.let {
             Surface(
@@ -583,6 +588,74 @@ private fun ChannelPanel(vm: PlayerViewModel, currentKey: String?, onPick: (com.
                     Text(c.name, Modifier.padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Botones flotantes de series: "Saltar intro" al principio de un episodio y
+ * "Siguiente episodio" con cuenta regresiva al acercarse los créditos.
+ * Con el mando, OK pulsa el botón visible.
+ */
+@Composable
+private fun EpisodeAssist(vm: PlayerViewModel, ui: PlayerUiController, player: Player?, request: com.iptvdoom.app.domain.model.PlaybackRequest) {
+    val settings by vm.settings.collectAsState()
+    val next by vm.manager.nextUp.collectAsState()
+    val s = settings ?: return
+    var pos by remember { mutableLongStateOf(0L) }
+    var dur by remember { mutableLongStateOf(0L) }
+    var introDone by remember(request.key) { mutableStateOf(false) }
+    var nextDismissed by remember(request.key) { mutableStateOf(false) }
+    LaunchedEffect(player, request.key) {
+        while (true) {
+            player?.let { p -> pos = p.currentPosition; dur = p.duration.takeIf { it > 0 } ?: 0L }
+            delay(500)
+        }
+    }
+    val isEpisode = request.tracking is com.iptvdoom.app.domain.integrations.TrackedItem.Episode ||
+        request.key.contains(":E:") || next != null
+    val showIntro = s.skipIntroButton && isEpisode && !introDone && dur > 10 * 60_000L &&
+        pos in 15_000L..minOf(6 * 60_000L, dur / 5)
+    val remaining = dur - pos
+    val creditsZone = dur > 0 && remaining in 1L..maxOf(45_000L, dur / 25)
+    val showNext = next != null && creditsZone && !nextDismissed
+
+    // Lo que hace OK del mando cuando los controles están ocultos
+    DisposableEffect(showIntro, showNext) {
+        ui.assist = when {
+            showNext -> ({ vm.manager.playNext() })
+            showIntro -> ({ player?.let { it.seekTo(it.currentPosition + 85_000L) }; introDone = true })
+            else -> null
+        }
+        onDispose { ui.assist = null }
+    }
+
+    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 90.dp), contentAlignment = Alignment.BottomEnd) {
+        when {
+            showNext -> {
+                // Cuenta regresiva de 10 s si el paso automático está activo
+                var left by remember(request.key) { mutableIntStateOf(10) }
+                if (s.autoNextEpisode) LaunchedEffect(request.key) {
+                    while (left > 0) { delay(1000); left-- }
+                    vm.manager.playNext()
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.82f)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Siguiente episodio", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge)
+                        Text(next!!.label, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { vm.manager.playNext() }) {
+                                Text(if (s.autoNextEpisode) "▶ Ver ahora ($left)" else "▶ Ver ahora  (OK)")
+                            }
+                            TextButton(onClick = { nextDismissed = true }) { Text("Ver créditos", color = Color.White) }
+                        }
+                    }
+                }
+            }
+            showIntro -> Button(
+                onClick = { player?.let { it.seekTo(it.currentPosition + 85_000L) }; introDone = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.92f), contentColor = Color.Black),
+            ) { Text("⏭  Saltar intro  (OK)") }
         }
     }
 }

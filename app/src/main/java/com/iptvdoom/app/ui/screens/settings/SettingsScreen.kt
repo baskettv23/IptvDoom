@@ -219,6 +219,10 @@ fun SettingsScreen(main: MainViewModel) {
         item { Toggle("Reproducción en segundo plano", "Seguir sonando al salir de la app", s.backgroundPlayback) { v -> vm.update { setBackground(v) } } }
         item { Toggle("Imagen en imagen automática", "Al pulsar Inicio durante la reproducción", s.autoPip) { v -> vm.update { setAutoPip(v) } } }
         item { Toggle("Reanudar películas y series", "Continuar donde lo dejaste", s.resumeVod) { v -> vm.update { setResumeVod(v) } } }
+        item { Toggle("Subtítulos en español automáticos", "Si la película o el episodio no trae audio ni subtítulos en español, se buscan por internet", s.autoSubtitles) { v -> vm.update { setAutoSubtitles(v) } } }
+        item { Toggle("Siguiente episodio automático", "Al acabar un episodio empieza el siguiente (con cuenta regresiva)", s.autoNextEpisode) { v -> vm.update { setAutoNextEpisode(v) } } }
+        item { Toggle("Botón \"Saltar intro\"", "En los primeros minutos de cada episodio", s.skipIntroButton) { v -> vm.update { setSkipIntroButton(v) } } }
+        item { Toggle("Tráileres en Inicio", "La portada de Inicio reproduce el tráiler sin sonido", s.homeTrailers) { v -> vm.update { setHomeTrailers(v) } } }
         item {
             Pref("Formato de directos Xtream", if (s.xtreamFormat == XtreamFormat.TS) "MPEG-TS (.ts)" else "HLS (.m3u8)") {
                 ask("Formato", listOf(XtreamFormat.TS to "MPEG-TS (.ts) – más compatible", XtreamFormat.HLS to "HLS (.m3u8) – permite timeshift"), s.xtreamFormat) {

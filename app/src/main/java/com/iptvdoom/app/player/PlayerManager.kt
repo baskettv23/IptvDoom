@@ -53,6 +53,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Inject
+import com.iptvdoom.app.data.profiles.ProfileRepository
+import com.iptvdoom.app.data.integrations.SubtitleService
 import javax.inject.Singleton
 
 /** Estado del reproductor que observa la interfaz. */
@@ -84,6 +86,8 @@ class PlayerManager @Inject constructor(
     private val network: NetworkMonitor,
     private val buildRequest: BuildPlaybackRequestUseCase,
     private val scrobbler: ScrobbleCoordinator,
+    private val profiles: ProfileRepository,
+    private val subtitles: SubtitleService,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -105,6 +109,15 @@ class PlayerManager @Inject constructor(
     /** Posición desde la que se reanudó (para ofrecer "empezar desde el inicio"). */
     private val _resumedFrom = MutableStateFlow<Long?>(null)
     val resumedFrom: StateFlow<Long?> = _resumedFrom.asStateFlow()
+
+    /** Siguiente episodio del contenido actual (lo prepara la pantalla de la serie). */
+    private val pendingNext = mutableMapOf<String, NextUp>()
+    private val _nextUp = MutableStateFlow<NextUp?>(null)
+    val nextUp: StateFlow<NextUp?> = _nextUp.asStateFlow()
+
+    /** Subtítulo externo (URL) cargado para la petición actual. */
+    private var externalSubs: Pair<String, Boolean>? = null
+    private var subsTriedKey: String? = null
 
     private var zapList: List<Channel> = emptyList()
     private var attempt = 0
@@ -238,6 +251,15 @@ class PlayerManager @Inject constructor(
                     .build()
             )
             .apply {
+                externalSubs?.let { (url, select) ->
+                    val mime = if (url.lowercase().contains(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+                    setSubtitleConfigurations(listOf(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                            .setMimeType(mime).setLanguage("es").setLabel("Español (internet)")
+                            .setSelectionFlags(if (select) C.SELECTION_FLAG_DEFAULT else 0)
+                            .build()
+                    ))
+                }
                 when {
                     forceHls || lower.endsWith(".m3u8") || lower.contains("/hls/") ->
                         setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -268,6 +290,7 @@ class PlayerManager @Inject constructor(
             val pos = prevPlayer.currentPosition
             val dur = prevPlayer.duration
             scope.launch { channels.markWatched(prev.key, prev.title, pos, dur) }
+            profiles.progress(prev, pos, dur)
         }
         if (prev?.tracking != null) scrobbler.onStop(progressPercent())
         scrobbleActive = false
@@ -276,6 +299,10 @@ class PlayerManager @Inject constructor(
         attempt = 0
         forceHls = false
         _resumedFrom.value = null
+        externalSubs = null
+        subsTriedKey = null
+        _nextUp.value = pendingNext.remove(req.key)
+        pendingNext.clear()
         _request.value = req
         _status.value = if (network.isOnline()) PlaybackStatus.Loading else PlaybackStatus.Offline
 
@@ -357,7 +384,9 @@ class PlayerManager @Inject constructor(
             val pos = p.currentPosition
             val dur = p.duration
             scope.launch { channels.markWatched(req.key, req.title, pos, dur) }
+            profiles.progress(req, pos, dur)
         }
+        _nextUp.value = null
         playJob?.cancel()
         retryJob?.cancel()
         progressJob?.cancel()
@@ -414,6 +443,7 @@ class PlayerManager @Inject constructor(
                 Player.STATE_READY -> {
                     attempt = 0
                     _status.value = PlaybackStatus.Ready
+                    maybeAutoSubs()
                 }
                 Player.STATE_BUFFERING -> if (_status.value !is PlaybackStatus.Retrying) {
                     _status.value = PlaybackStatus.Loading
@@ -424,8 +454,11 @@ class PlayerManager @Inject constructor(
                         // VOD terminado: se guarda como visto completo
                         _request.value?.let { r ->
                             if (!r.isLive) channels.markWatched(r.key, r.title, 0, 0)
+                            if (!r.isLive) profiles.finished(r)
                         }
                     }
+                    // Episodio terminado: pasar al siguiente
+                    if (_request.value?.isLive == false && _nextUp.value != null && settings.autoNextEpisode) playNext()
                     // Un directo que "termina" suele ser un corte: reintentar
                     if (_request.value?.isLive == true) scheduleRetry("La emisión se interrumpió")
                 }
@@ -514,6 +547,68 @@ class PlayerManager @Inject constructor(
         val dur = p.duration
         if (dur == C.TIME_UNSET || dur <= 0) return
         channels.markWatched(req.key, req.title, p.currentPosition, dur)
+        profiles.progress(req, p.currentPosition, dur)
+    }
+
+    // ------------------------------------------------------------------
+    // Siguiente episodio
+    // ------------------------------------------------------------------
+
+    /** Deja preparado el siguiente episodio para cuando se reproduzca [forKey]. */
+    fun queueNext(forKey: String, next: NextUp) {
+        pendingNext.clear()
+        pendingNext[forKey] = next
+        if (_request.value?.key == forKey) _nextUp.value = next
+    }
+
+    private var nextJob: Job? = null
+
+    /** Carga y reproduce el siguiente episodio. */
+    fun playNext() {
+        val n = _nextUp.value ?: return
+        if (nextJob?.isActive == true) return
+        nextJob = scope.launch {
+            _status.value = PlaybackStatus.Loading
+            val r = runCatching { n.load() }.getOrNull()
+            if (r != null) play(r) else _status.value = PlaybackStatus.Failed("No se pudo cargar el siguiente episodio")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Subtítulos automáticos en español
+    // ------------------------------------------------------------------
+
+    private fun maybeAutoSubs() {
+        val req = _request.value ?: return
+        val p = _player ?: return
+        val tr = req.tracking ?: return
+        if (req.isLive || !settings.autoSubtitles || subsTriedKey == req.key) return
+        subsTriedKey = req.key
+        fun isEs(l: String?) = l != null && (l.startsWith("es") || l.startsWith("spa"))
+        val groups = p.currentTracks.groups
+        val audioLangs = groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).language } }
+        val hasEsAudio = audioLangs.any(::isEs)
+        val hasEsText = groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            .any { g -> (0 until g.length).any { isEs(g.getTrackFormat(it).language) } }
+        if (hasEsAudio || hasEsText) return
+        // Audio claramente en otro idioma: se activan. Si no se sabe el idioma, solo quedan disponibles.
+        val select = audioLangs.isNotEmpty() && audioLangs.all { it != null && it != "und" && !isEs(it) }
+        scope.launch {
+            val url = subtitles.spanish(tr) ?: return@launch
+            val cur = _player ?: return@launch
+            if (_request.value?.key != req.key) return@launch
+            externalSubs = url to select
+            val pos = cur.currentPosition
+            cur.setMediaSource(mediaSource(req, settings), pos)
+            cur.prepare()
+            if (select) {
+                cur.trackSelectionParameters = cur.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setPreferredTextLanguage("es")
+                    .build()
+            }
+        }
     }
 
     private fun ensureService() {
@@ -523,3 +618,6 @@ class PlayerManager @Inject constructor(
 
     fun updateStatus(block: (PlaybackStatus) -> PlaybackStatus) = _status.update(block)
 }
+
+/** Siguiente episodio: título para el botón y cómo conseguir su petición. */
+class NextUp(val label: String, val load: suspend () -> PlaybackRequest?)

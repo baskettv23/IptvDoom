@@ -20,6 +20,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 /** Temas disponibles. */
 enum class AppTheme(val label: String) {
+    CINE("Cine (dorado)"),
     DOOM("Doom (rojo fuego)"),
     TOXIC("Tóxico (verde)"),
     OCEAN("Océano (azul)"),
@@ -63,7 +64,7 @@ enum class XtreamFormat(val ext: String) { TS("ts"), HLS("m3u8") }
 
 data class AppSettings(
     val activePlaylistId: Long = -1,
-    val theme: AppTheme = AppTheme.DOOM,
+    val theme: AppTheme = AppTheme.CINE,
     val animations: Boolean = true,
     /** Intro cinematográfica al abrir la app. */
     val showIntro: Boolean = true,
@@ -82,6 +83,14 @@ data class AppSettings(
     val backgroundPlayback: Boolean = true,
     val autoPip: Boolean = true,
     val resumeVod: Boolean = true,
+    /** Buscar subtítulos en español por internet si el vídeo no trae. */
+    val autoSubtitles: Boolean = true,
+    /** Pasar solo al siguiente episodio al terminar. */
+    val autoNextEpisode: Boolean = true,
+    /** Botón "Saltar intro" en los primeros minutos de un episodio. */
+    val skipIntroButton: Boolean = true,
+    /** Reproducir tráileres (sin sonido) en la portada de Inicio. */
+    val homeTrailers: Boolean = true,
     val xtreamFormat: XtreamFormat = XtreamFormat.TS,
     val userAgent: String = DEFAULT_USER_AGENT,
     val preferredAudioLang: String = "",
@@ -133,6 +142,10 @@ class SettingsRepository @Inject constructor(
         val background = booleanPreferencesKey("background")
         val autoPip = booleanPreferencesKey("auto_pip")
         val resumeVod = booleanPreferencesKey("resume_vod")
+        val autoSubtitles = booleanPreferencesKey("auto_subtitles")
+        val autoNextEpisode = booleanPreferencesKey("auto_next_episode")
+        val skipIntroButton = booleanPreferencesKey("skip_intro_button")
+        val homeTrailers = booleanPreferencesKey("home_trailers")
         val xtreamFormat = stringPreferencesKey("xtream_format")
         val userAgent = stringPreferencesKey("user_agent")
         val audioLang = stringPreferencesKey("audio_lang")
@@ -170,6 +183,10 @@ class SettingsRepository @Inject constructor(
             backgroundPlayback = p[K.background] ?: d.backgroundPlayback,
             autoPip = p[K.autoPip] ?: d.autoPip,
             resumeVod = p[K.resumeVod] ?: d.resumeVod,
+            autoSubtitles = p[K.autoSubtitles] ?: d.autoSubtitles,
+            autoNextEpisode = p[K.autoNextEpisode] ?: d.autoNextEpisode,
+            skipIntroButton = p[K.skipIntroButton] ?: d.skipIntroButton,
+            homeTrailers = p[K.homeTrailers] ?: d.homeTrailers,
             xtreamFormat = enumOr(p[K.xtreamFormat], d.xtreamFormat),
             userAgent = p[K.userAgent] ?: d.userAgent,
             preferredAudioLang = p[K.audioLang] ?: d.preferredAudioLang,
@@ -252,6 +269,10 @@ class SettingsRepository @Inject constructor(
     suspend fun setBackground(v: Boolean) = context.dataStore.edit { it[K.background] = v }
     suspend fun setAutoPip(v: Boolean) = context.dataStore.edit { it[K.autoPip] = v }
     suspend fun setResumeVod(v: Boolean) = context.dataStore.edit { it[K.resumeVod] = v }
+    suspend fun setAutoSubtitles(v: Boolean) = context.dataStore.edit { it[K.autoSubtitles] = v }
+    suspend fun setAutoNextEpisode(v: Boolean) = context.dataStore.edit { it[K.autoNextEpisode] = v }
+    suspend fun setSkipIntroButton(v: Boolean) = context.dataStore.edit { it[K.skipIntroButton] = v }
+    suspend fun setHomeTrailers(v: Boolean) = context.dataStore.edit { it[K.homeTrailers] = v }
     suspend fun setXtreamFormat(f: XtreamFormat) = context.dataStore.edit { it[K.xtreamFormat] = f.name }
     suspend fun setUserAgent(ua: String) = context.dataStore.edit { it[K.userAgent] = ua }
     suspend fun setAudioLang(l: String) = context.dataStore.edit { it[K.audioLang] = l }

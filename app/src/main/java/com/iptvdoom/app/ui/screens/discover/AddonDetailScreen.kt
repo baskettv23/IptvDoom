@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -84,6 +87,8 @@ class AddonDetailViewModel @Inject constructor(
     private val repo: ContentHub,
     private val resolver: StreamResolver,
     private val ranker: StreamRanker,
+    private val player: com.iptvdoom.app.player.PlayerManager,
+    private val profiles: com.iptvdoom.app.data.profiles.ProfileRepository,
 ) : ViewModel() {
     val type: String = savedState["type"] ?: "movie"
     val id: String = savedState["id"] ?: ""
@@ -154,6 +159,52 @@ class AddonDetailViewModel @Inject constructor(
         else if (type == "movie") TrackedItem.Movie(null, imdb, name) else null
     }
 
+    private fun buildRequest(video: MetaVideo?, option: StreamOption, r: ResolvedStream.Playable): PlaybackRequest {
+        val m = _meta.value
+        val title = buildString {
+            append(m?.name ?: option.title)
+            if (video?.season != null && video.episode != null) append(" · T${video.season}E${video.episode}")
+        }
+        return PlaybackRequest(
+            key = "addon:$type:${video?.id ?: streamId()}", title = title, url = r.url,
+            logo = m?.poster, isLive = type == "channel" || type == "tv",
+            userAgent = r.userAgent, referrer = r.referrer, playlistId = -1, group = null,
+            subtitle = listOfNotNull(option.sourceName, r.via).joinToString(" · "),
+            tracking = tracking(video),
+            detailType = type, detailId = id,
+        )
+    }
+
+    /** Episodio que sigue a [video] (siguiente de la temporada o primero de la próxima). */
+    private fun nextVideo(video: MetaVideo?): MetaVideo? {
+        val list = _meta.value?.videos?.filter { it.season != null && it.episode != null && (it.season ?: 0) > 0 }
+            ?.sortedWith(compareBy({ it.season }, { it.episode })) ?: return null
+        val i = list.indexOfFirst { it.id == video?.id }
+        if (i < 0) return null
+        return list.getOrNull(i + 1)?.takeIf { !AirDates.isFuture(it.released) }
+    }
+
+    /** Prepara el "siguiente episodio" del reproductor para [video] (elige solo el mejor enlace). */
+    private fun queueNextFor(key: String, video: MetaVideo?) {
+        val next = nextVideo(video) ?: return
+        val label = "T${next.season}E${next.episode}" + next.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        player.queueNext(key, com.iptvdoom.app.player.NextUp(label) {
+            val raw = repo.streams(type, next.id)
+            val ranked = ranker.rank(raw.streams).streams.filter { it.option.target !is StreamTarget.External }
+            // Se prueban los primeros enlaces hasta que uno se resuelva
+            for (cand in ranked.take(4)) {
+                val r = runCatching { resolver.resolve(cand.option) { } }.getOrNull()
+                if (r is ResolvedStream.Playable) {
+                    val req = buildRequest(next, cand.option, r)
+                    queueNextFor(req.key, next)
+                    _selectedVideo.value = next
+                    return@NextUp req
+                }
+            }
+            null
+        })
+    }
+
     fun play(option: StreamOption, main: MainViewModel, openExternal: (String) -> Unit) {
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
@@ -164,26 +215,39 @@ class AddonDetailViewModel @Inject constructor(
                         is ResolvedStream.OpenExternally -> openExternal(r.url)
                         is ResolvedStream.Playable -> {
                             val video = _selectedVideo.value
-                            val m = _meta.value
-                            val title = buildString {
-                                append(m?.name ?: option.title)
-                                if (video?.season != null && video.episode != null) append(" · T${video.season}E${video.episode}")
-                            }
-                            main.play(
-                                PlaybackRequest(
-                                    key = "addon:$type:${video?.id ?: streamId()}", title = title, url = r.url,
-                                    logo = m?.poster, isLive = type == "channel" || type == "tv",
-                                    userAgent = r.userAgent, referrer = r.referrer, playlistId = -1, group = null,
-                                    subtitle = listOfNotNull(option.sourceName, r.via).joinToString(" · "),
-                                    tracking = tracking(video),
-                                )
-                            )
+                            val req = buildRequest(video, option, r)
+                            if (type != "movie") queueNextFor(req.key, video)
+                            main.play(req)
                         }
                     }
                 }
                 .onFailure { main.message(it.toUserMessage()) }
             _resolving.value = null
         }
+    }
+
+    /** Resuelve el enlace y lo devuelve en vez de reproducirlo (para "Enviar a la TV"). */
+    fun resolveForCast(option: StreamOption, main: MainViewModel, onReady: (PlaybackRequest) -> Unit) {
+        resolveJob?.cancel()
+        resolveJob = viewModelScope.launch {
+            _resolving.value = "Preparando…"
+            runCatching { resolver.resolve(option) { _resolving.value = it } }
+                .onSuccess { r ->
+                    when (r) {
+                        is ResolvedStream.OpenExternally -> main.message("Este enlace se abre fuera de la app: no se puede enviar a la TV")
+                        is ResolvedStream.Playable -> onReady(buildRequest(_selectedVideo.value, option, r))
+                    }
+                }
+                .onFailure { main.message(it.toUserMessage()) }
+            _resolving.value = null
+        }
+    }
+
+    // ---------------- Mi lista ----------------
+    val myList = profiles.myList
+    fun toggleMyList() {
+        val m = _meta.value
+        profiles.toggleMyList(com.iptvdoom.app.data.profiles.MyListItem(type, id, m?.name ?: id, m?.poster, 0))
     }
 
     fun cancelResolve() { resolveJob?.cancel(); _resolving.value = null }
@@ -226,6 +290,12 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         Text(m?.name ?: vm.id, style = MaterialTheme.typography.headlineMedium)
                         val facts = listOfNotNull(m?.releaseInfo, m?.runtime, m?.rating?.let { "★ $it" }, m?.genres?.takeIf { it.isNotEmpty() }?.joinToString())
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary)
+                        val myList by vm.myList.collectAsState()
+                        val saved = myList.any { it.type == vm.type && it.id == vm.id }
+                        androidx.compose.material3.FilledTonalButton(onClick = vm::toggleMyList, modifier = Modifier.tvFocus(RoundedCornerShape(50))) {
+                            Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null)
+                            Text(if (saved) "  En Mi lista" else "  Añadir a Mi lista")
+                        }
                         if (m != null && vm.type != "movie") {
                             // Próximo episodio: el de TMDb o el primero con fecha futura del addon
                             val next = m.nextEpisode ?: m.videos.filter { AirDates.isFuture(it.released) }.minByOrNull { it.released.orEmpty() }
@@ -316,8 +386,16 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 )
                 if (results.streams.isEmpty()) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val isTv = com.iptvdoom.app.ui.components.rememberIsTv()
+                var castOption by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<StreamOption?>(null) }
+                castOption?.let { opt ->
+                    com.iptvdoom.app.ui.components.CastDialog(main.cast, opt.title.lineSequence().firstOrNull().orEmpty(), onPick = { tv ->
+                        castOption = null
+                        vm.resolveForCast(opt, main) { req -> main.sendToTv(tv, req) }
+                    }, onDismiss = { castOption = null })
+                }
                 results.streams.forEach { ranked ->
-                    StreamOptionRow(ranked) {
+                    StreamOptionRow(ranked, onCast = if (isTv) null else ({ castOption = ranked.option })) {
                         vm.play(ranked.option, main) { url ->
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 .onFailure { main.message("No hay ninguna app para abrir este enlace") }
@@ -331,7 +409,7 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
 
 /** Fila de un stream con sus etiquetas (reutilizada en las fichas de la lista). */
 @Composable
-internal fun StreamOptionRow(ranked: RankedStream, onClick: () -> Unit) {
+internal fun StreamOptionRow(ranked: RankedStream, onCast: (() -> Unit)? = null, onClick: () -> Unit) {
     val s = ranked.option
     val shape = RoundedCornerShape(10.dp)
     Row(
@@ -360,6 +438,9 @@ internal fun StreamOptionRow(ranked: RankedStream, onClick: () -> Unit) {
                 },
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
             )
+        }
+        if (onCast != null && s.target !is StreamTarget.External) {
+            IconButton(onClick = onCast) { Icon(Icons.Default.Cast, "Enviar a la TV", tint = MaterialTheme.colorScheme.primary) }
         }
     }
 }

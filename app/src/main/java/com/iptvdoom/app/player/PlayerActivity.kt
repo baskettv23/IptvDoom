@@ -33,6 +33,8 @@ class PlayerUiController {
     var overlayOpen by mutableStateOf(false)
     var inPip by mutableStateOf(false)
     var lastInteraction by mutableLongStateOf(System.currentTimeMillis())
+    /** Botón flotante activo ("Saltar intro", "Siguiente episodio"): OK lo pulsa. */
+    var assist by mutableStateOf<(() -> Unit)?>(null)
 
     fun show() { controlsVisible = true; touch() }
     fun hide() { controlsVisible = false }
@@ -163,7 +165,10 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); ui.show(); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { player?.seekForward(); ui.show(); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { player?.seekBack(); ui.show(); return true }
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (vm.manager.nextUp.value != null) vm.manager.playNext() else vm.manager.zap(+1); return true
+            }
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
                 vm.manager.zap(+1); return true
             }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
@@ -186,7 +191,9 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (player?.isCurrentMediaItemSeekable == true) player.seekForward() else ui.show(); true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                ui.assist?.let { it(); true } ?: run { ui.show(); true }
+            }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { ui.show(); true }
             else -> super.onKeyDown(keyCode, event)
         }
