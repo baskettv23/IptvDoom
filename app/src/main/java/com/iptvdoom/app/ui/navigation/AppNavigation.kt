@@ -16,6 +16,9 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import com.iptvdoom.app.ui.screens.sagas.SagaDetailScreen
 import com.iptvdoom.app.ui.screens.sagas.SagasScreen
+import com.iptvdoom.app.ui.screens.collections.CollectionFolderScreen
+import com.iptvdoom.app.ui.screens.collections.CollectionsScreen
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Widgets
@@ -143,6 +146,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     MOVIES("movies", "Películas", Icons.Default.Movie, 0xFFFFB300),
     SERIES("series", "Series", Icons.Default.Theaters, 0xFF7C4DFF),
     SAGAS("sagas", "Sagas", Icons.Default.CollectionsBookmark, 0xFFFF9100),
+    COLLECTIONS("collections", "Colecciones", Icons.Default.ViewModule, 0xFFFFAB40),
     GUIDE("guide", "Guía", Icons.Default.ViewTimeline, 0xFF00E5FF),
     FAVORITES("favorites", "Favoritos", Icons.Default.Favorite, 0xFFFF4081),
     SEARCH("search", "Buscar", Icons.Default.Search, 0xFF69F0AE),
@@ -266,6 +270,23 @@ fun AppRoot(vm: MainViewModel) {
                                 SagaDetailScreen(
                                     vm, onBack = { nav.popBackStack() },
                                     onOpenTmdb = { tmdbId -> nav.navigate("addonDetail/movie/${android.net.Uri.encode("tmdb:$tmdbId")}") },
+                                )
+                            }
+                            composable(Dest.COLLECTIONS.route) {
+                                CollectionsScreen(onOpenFolder = { c, f ->
+                                    nav.navigate("collectionFolder/${android.net.Uri.encode(c)}/${android.net.Uri.encode(f)}")
+                                })
+                            }
+                            composable(
+                                "collectionFolder/{collection}/{folder}",
+                                arguments = listOf(
+                                    navArgument("collection") { type = NavType.StringType },
+                                    navArgument("folder") { type = NavType.StringType },
+                                ),
+                            ) {
+                                CollectionFolderScreen(
+                                    onBack = { nav.popBackStack() },
+                                    onOpen = { m -> nav.navigate("addonDetail/${android.net.Uri.encode(m.type)}/${android.net.Uri.encode(m.id)}") },
                                 )
                             }
                             composable(Dest.FAVORITES.route) { FavoritesScreen(vm) }

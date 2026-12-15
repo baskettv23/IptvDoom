@@ -141,6 +141,7 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.kotlinx.coroutines.android)
 
     // QR y servidor local para pasar listas del móvil a la TV

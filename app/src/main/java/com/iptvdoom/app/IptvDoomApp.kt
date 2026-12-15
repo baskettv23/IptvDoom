@@ -56,6 +56,11 @@ class IptvDoomApp : Application(), Configuration.Provider, ImageLoaderFactory {
     /** Coil con caché en disco para logos (importante en TV con muchos canales). */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient(okHttp)
+        // GIF animados (portadas de las colecciones de Nuvio al enfocar)
+        .components {
+            if (android.os.Build.VERSION.SDK_INT >= 28) add(coil.decode.ImageDecoderDecoder.Factory())
+            else add(coil.decode.GifDecoder.Factory())
+        }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("logos")).maxSizeBytes(600L * 1024 * 1024).build() }
         .crossfade(true)
