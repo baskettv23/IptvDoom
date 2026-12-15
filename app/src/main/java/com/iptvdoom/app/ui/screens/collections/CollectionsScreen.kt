@@ -72,6 +72,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Colección International Cinema (Kaptain) guardada en el repo, rama colecciones. */
+const val BUILT_IN_URL = "https://raw.githubusercontent.com/baskettv23/iptvdoom/colecciones/international-cinema.json"
+
 @HiltViewModel
 class CollectionsViewModel @Inject constructor(private val repo: NuvioCollectionsRepository) : ViewModel() {
     val collections: StateFlow<List<NuvioCollection>?> = repo.collections
@@ -116,7 +119,11 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importUri(uri)
     }
-    val openPicker = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) }
+    // La Google TV no trae selector de archivos: en ese caso abrir el enlace
+    val openPicker = {
+        try { picker.launch(arrayOf("application/json", "text/plain", "*/*")) }
+        catch (e: android.content.ActivityNotFoundException) { askUrl = true }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,10 +140,11 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
             list == null -> LoadingBox()
             list.isEmpty() -> EmptyState(
                 "Sin colecciones",
-                "En Nuvio guarda el JSON de tus colecciones en un archivo (.json o .txt) y ábrelo aquí, o pega un enlace al archivo.",
+                "Toca International Cinema para añadirla con un clic, o importa otro archivo o enlace.",
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = openPicker, modifier = Modifier.tvFocus()) { Text("Importar archivo") }
+                    Button(onClick = { vm.importUrl(BUILT_IN_URL) }, modifier = Modifier.tvFocus()) { Text("International Cinema") }
+                    OutlinedButton(onClick = openPicker, modifier = Modifier.tvFocus()) { Text("Importar archivo") }
                     OutlinedButton(onClick = { askUrl = true }, modifier = Modifier.tvFocus()) { Text("Desde enlace") }
                 }
             }
@@ -149,7 +157,7 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
     }
 
     if (askUrl) {
-        var url by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf(BUILT_IN_URL) }
         AlertDialog(
             onDismissRequest = { askUrl = false },
             title = { Text("Importar desde enlace") },
