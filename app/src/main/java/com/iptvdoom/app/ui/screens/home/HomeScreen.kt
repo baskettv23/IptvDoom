@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -332,7 +333,7 @@ private fun Hero(
             profile?.let { p ->
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(14.dp).size(44.dp).tvFocus(CircleShape, 1.1f).clip(CircleShape)
-                        .background(Color(p.color)).combinedClickable(onClick = onProfiles),
+                        .background(Color(p.color)).clickable(onClick = onProfiles),
                     contentAlignment = Alignment.Center,
                 ) { Text(p.avatar, style = MaterialTheme.typography.titleLarge) }
             }
