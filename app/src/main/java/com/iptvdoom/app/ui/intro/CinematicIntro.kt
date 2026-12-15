@@ -82,7 +82,7 @@ private val Amber = Color(0xFFFFB547)
 private data class Dust(val angle: Float, val dist: Float, val size: Float, val speed: Float, val tw: Float)
 
 /**
- * Intro de arranque estilo estreno de cine (~9 s), con sonido.
+ * Intro de arranque estilo estreno de cine (~14 s, pausada), con sonido.
  *
  * 1. Cuenta regresiva de película (3-2-1) con grano y parpadeo de proyector.
  * 2. Reflectores que barren el cielo y polvo dorado que se concentra.
@@ -95,7 +95,7 @@ private data class Dust(val angle: Float, val dist: Float, val size: Float, val 
  * cualquier tecla del mando o Atrás.
  */
 @Composable
-fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
+fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 14000) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var done by remember { mutableStateOf(false) }
@@ -118,8 +118,8 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
         if (done) return
         scope.launch {
             runCatching { player?.setVolume(0f, 0f) }
-            if (progress.value < 0.92f) progress.snapTo(0.92f)
-            progress.animateTo(1f, tween(360, easing = LinearEasing))
+            if (progress.value < 0.9f) progress.snapTo(0.9f)
+            progress.animateTo(1f, tween(700, easing = LinearEasing))
             finish()
         }
     }
@@ -138,7 +138,8 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
     }
 
     val t = progress.value
-    val exit = easeInOut.transform(seg(t, 0.93f, 1f))
+    // Salida lenta: el título se queda y se desvanece suave (≈1,4 s)
+    val exit = easeInOut.transform(seg(t, 0.9f, 1f))
 
     Box(
         Modifier
@@ -150,7 +151,7 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
             .pointerInput(Unit) { detectTapGestures { skip() } }
             .graphicsLayer {
                 alpha = 1f - exit
-                val s = 1f + exit * 0.12f
+                val s = 1f + exit * 0.06f
                 scaleX = s; scaleY = s
             }
             .background(Color.Black),
@@ -191,12 +192,12 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
             }
 
             // 2) Reflectores que barren (0.14 – 0.93)
-            val beams = seg(t, 0.14f, 0.3f) * (1f - seg(t, 0.88f, 0.95f))
+            val beams = seg(t, 0.14f, 0.3f) * (1f - seg(t, 0.86f, 0.97f))
             if (beams > 0f) {
                 for (k in 0 until 4) {
                     val left = k % 2 == 0
                     val baseX = if (left) w * (0.08f + k * 0.08f) else w * (0.92f - (k - 1) * 0.08f)
-                    val swing = sin((t * 9f + k * 1.7f).toDouble()).toFloat() * 22f
+                    val swing = sin((t * 6f + k * 1.7f).toDouble()).toFloat() * 22f
                     val angle = (if (left) 18f else -18f) + swing
                     rotate(angle, pivot = Offset(baseX, h)) {
                         val beamW = minDim * 0.09f
@@ -298,8 +299,8 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
             drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)), center = Offset(cx, h / 2), radius = maxOf(w, h) * 0.75f))
 
             // Destello final antes de entrar a la app
-            val endFlash = seg(t, 0.9f, 0.93f) * (1f - seg(t, 0.93f, 0.98f))
-            if (endFlash > 0f) drawRect(GoldLight.copy(alpha = 0.55f * endFlash))
+            val endFlash = seg(t, 0.88f, 0.91f) * (1f - seg(t, 0.91f, 0.99f))
+            if (endFlash > 0f) drawRect(GoldLight.copy(alpha = 0.35f * endFlash))
         }
 
         // ---------------- Textos e insignia ----------------
