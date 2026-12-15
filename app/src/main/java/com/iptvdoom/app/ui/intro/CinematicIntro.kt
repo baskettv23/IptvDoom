@@ -305,6 +305,8 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
         // ---------------- Textos e insignia ----------------
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val minDim = minOf(maxWidth.value, maxHeight.value)
+            val boxW = maxWidth.value
+            val boxH = maxHeight.value
 
             // Número de la cuenta regresiva
             if (t < 0.165f) {
@@ -313,14 +315,14 @@ fun CinematicIntro(onFinished: () -> Unit, durationMs: Int = 9000) {
                     n.toString(),
                     style = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = (minDim * 0.28f).sp),
                     color = Color(0xFFE6DDC8).copy(alpha = 0.9f * (1f - seg(t, 0.15f, 0.165f))),
-                    modifier = Modifier.graphicsLayer { translationY = -maxHeight.value * 0.08f * density },
+                    modifier = Modifier.graphicsLayer { translationY = -boxH * 0.08f * density },
                 )
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 // Insignia: cae desde lejos con rebote en el impacto
                 val logoIn = seg(t, 0.4f, 0.52f)
-                val badge = (minDim * 0.46f).coerceAtMost(maxWidth.value * 0.5f)
+                val badge = (minDim * 0.46f).coerceAtMost(boxW * 0.5f)
                 Box(Modifier.size(badge.dp), contentAlignment = Alignment.Center) {
                     if (logoIn > 0f) {
                         // halo detrás de la insignia
