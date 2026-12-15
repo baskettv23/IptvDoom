@@ -258,7 +258,8 @@ class NuvioCollectionsRepository @Inject constructor(
         return NuvioCollection(
             id = c.optString("id"),
             title = c.str("title") ?: "Colección",
-            folders = (0 until folders.length()).mapNotNull { folders.optJSONObject(it) }.map(::parseFolder),
+            folders = (0 until folders.length()).mapNotNull { folders.optJSONObject(it) }.map(::parseFolder)
+                .let { list -> val seen = HashSet<String>(); list.mapIndexed { i, f -> if (seen.add(f.id)) f else f.copy(id = "${f.id}#$i") } },
             backdrop = c.str("backdropImageUrl"),
             pinned = c.optBoolean("pinToTop"),
         )
@@ -279,7 +280,9 @@ class NuvioCollectionsRepository @Inject constructor(
             focusGif = if (f.optBoolean("focusGifEnabled", true)) f.str("focusGifUrl") else null,
             heroBackdrop = f.str("heroBackdropUrl"),
             emoji = f.str("coverEmoji"),
-            sources = all.map(::parseSource),
+            // Nuvio repite a veces el mismo id en filas distintas: la clave
+            // de la lista tiene que ser única o Compose cierra la app.
+            sources = all.mapIndexed { i, s -> parseSource(s).let { it.copy(id = "$i:${it.id}") } },
         )
     }
 

@@ -101,7 +101,7 @@ class CollectionFolderViewModel @Inject constructor(
             gate.withPermit {
                 runCatching { repo.items(source, st.nextPage) }
                     .onSuccess { page ->
-                        val merged = (st.items + page).distinctBy { it.id }
+                        val merged = (st.items + page).distinctBy { it.type + "/" + it.id }
                         rows[source.id] = st.copy(
                             items = merged, nextPage = st.nextPage + 1, loading = false,
                             done = page.isEmpty() || st.nextPage >= 10,
@@ -169,7 +169,7 @@ private fun SourceRow(vm: CollectionFolderViewModel, src: NuvioSource, onOpen: (
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).clickable { vm.loadMore(src) })
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(st.items, key = { it.id }) { m ->
+            items(st.items, key = { it.type + "/" + it.id }) { m ->
                 PosterCard(m) { onOpen(m) }
                 // Al acercarse al final, pedir la siguiente página
                 if (m.id == st.items.getOrNull(st.items.size - 4)?.id) LaunchedEffect(st.items.size) { vm.loadMore(src) }

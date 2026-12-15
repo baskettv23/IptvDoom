@@ -135,7 +135,7 @@ fun CollectionsScreen(onOpenFolder: (collectionId: String, folderId: String) -> 
                 }
             }
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                items(list.sortedByDescending { it.pinned }, key = { it.id }) { c ->
+                items(list.sortedByDescending { it.pinned }.distinctBy { it.id }, key = { it.id }) { c ->
                     CollectionRow(c, onOpen = { f -> onOpenFolder(c.id, f.id) }, onDelete = { confirmDelete = c })
                 }
             }
