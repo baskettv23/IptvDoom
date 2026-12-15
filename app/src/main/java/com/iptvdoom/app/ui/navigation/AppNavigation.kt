@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import com.iptvdoom.app.ui.components.TvBringIntoViewSpec
@@ -205,6 +206,34 @@ fun AppRoot(vm: MainViewModel) {
             val wide = maxWidth >= 600.dp
             val backStack by nav.currentBackStackEntryAsState()
             val current = backStack?.destination?.route
+
+            // Al pulsar Atrás en la pantalla principal: preguntar antes de salir.
+            // Va antes del NavHost: cuando hay pantallas para volver, Atrás las cierra como siempre.
+            var askExit by remember { mutableStateOf(false) }
+            val canGoBack = backStack != null && nav.previousBackStackEntry != null
+            androidx.activity.compose.BackHandler(enabled = !canGoBack) { askExit = true }
+            if (askExit) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askExit = false },
+                    title = { Text("Salir de IptvDoom") },
+                    text = { Text("¿Quieres salir de la app?") },
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = { askExit = false; (context as? android.app.Activity)?.finish() },
+                            modifier = Modifier.tvFocus(),
+                        ) { Text("Sí") }
+                    },
+                    dismissButton = {
+                        val noFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { askExit = false },
+                            modifier = Modifier.focusRequester(noFocus).tvFocus(),
+                        ) { Text("No") }
+                        // "No" enfocado de entrada para no salir por accidente con el control
+                        LaunchedEffect(Unit) { runCatching { noFocus.requestFocus() } }
+                    },
+                )
+            }
             val appSettings by vm.settings.collectAsState()
             val backdrop = appSettings?.movieBackdrop == true
 
