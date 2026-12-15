@@ -190,6 +190,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun current(): AppSettings = settings.first()
 
+    // Badges de los enlaces (se guardan como JSON en una sola clave; también pasan a la TV con los demás ajustes)
+    private val badgeKey = stringPreferencesKey("badge_style")
+    val badges: Flow<BadgeSettings> = context.dataStore.data.map { BadgeSettings.fromJson(it[badgeKey]) }
+    suspend fun setBadges(b: BadgeSettings) = context.dataStore.edit { it[badgeKey] = b.toJson() }
+    suspend fun updateBadges(f: (BadgeSettings) -> BadgeSettings) = context.dataStore.edit {
+        it[badgeKey] = f(BadgeSettings.fromJson(it[badgeKey])).toJson()
+    }
+
     /** Claves que no se copian a otro equipo (PIN, lista activa y protección). */
     private val notTransferable = setOf("active_playlist", "pin_hash", "protect_settings", "hide_locked", "block_adult")
 

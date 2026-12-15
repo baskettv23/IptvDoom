@@ -1,6 +1,7 @@
 package com.iptvdoom.app.ui.screens.settings
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,13 @@ import com.iptvdoom.app.data.settings.SettingsRepository
 import com.iptvdoom.app.data.settings.StreamLanguage
 import com.iptvdoom.app.data.settings.AddonDebrid
 import com.iptvdoom.app.data.settings.XtreamFormat
+import com.iptvdoom.app.data.settings.BadgeKind
+import com.iptvdoom.app.data.settings.BadgeSettings
+import com.iptvdoom.app.data.settings.BadgeShape
+import com.iptvdoom.app.data.settings.BadgeSize
+import com.iptvdoom.app.data.settings.BadgeStyle
+import com.iptvdoom.app.data.settings.BADGE_PALETTE
+import com.iptvdoom.app.ui.components.StreamBadge
 import com.iptvdoom.app.ui.MainViewModel
 import com.iptvdoom.app.ui.components.LoadingBox
 import com.iptvdoom.app.ui.components.PinDialog
@@ -118,6 +126,7 @@ private data class Choice<T>(val title: String, val options: List<Pair<T, String
 fun SettingsScreen(main: MainViewModel) {
     val vm: SettingsViewModel = hiltViewModel()
     val s = vm.settings.collectAsState().value
+    val badges = vm.repo.badges.collectAsState(initial = BadgeSettings()).value
     var unlocked by remember { mutableStateOf(vm.isUnlocked()) }
 
     if (s == null) { LoadingBox(); return }
@@ -244,6 +253,49 @@ fun SettingsScreen(main: MainViewModel) {
             }
         }
         item { Toggle("Ocultar los 4K que se pasen", "Si se desactiva, solo se mandan al final de la lista", s.hideOversized) { v -> vm.update { setHideOversized(v) } } }
+
+        item { Section("Badges de los enlaces") }
+        item { BadgePreview(badges) }
+        item {
+            Pref("Estilo", badges.style.label) {
+                ask("Estilo de los badges", BadgeStyle.entries.map { it to it.label }, badges.style) { v -> vm.update { updateBadges { it.copy(style = v) } } }
+            }
+        }
+        item {
+            Pref("Tamaño", badges.size.label) {
+                ask("Tamaño de los badges", BadgeSize.entries.map { it to it.label }, badges.size) { v -> vm.update { updateBadges { it.copy(size = v) } } }
+            }
+        }
+        item {
+            Pref("Forma", badges.shape.label) {
+                ask("Forma de los badges", BadgeShape.entries.map { it to it.label }, badges.shape) { v -> vm.update { updateBadges { it.copy(shape = v) } } }
+            }
+        }
+        item { Toggle("Línea de audio", "🔊 Idiomas, formato y canales debajo de los badges", badges.showAudio) { v -> vm.update { updateBadges { it.copy(showAudio = v) } } } }
+        BadgeKind.entries.forEach { k ->
+            item {
+                Pref(k.label, if (!badges.visible(k)) "Oculto" else badges.colorName(k)) {
+                    val hideOpt = -1L; val defOpt = -2L
+                    val selected = when { !badges.visible(k) -> hideOpt; k !in badges.colors -> defOpt; else -> badges.colorOf(k) }
+                    ask(
+                        "Badge «${k.sample}»",
+                        listOf(defOpt to "Color de fábrica", hideOpt to "Ocultar este badge") + BADGE_PALETTE,
+                        selected,
+                    ) { v ->
+                        vm.update {
+                            updateBadges { b ->
+                                when (v) {
+                                    hideOpt -> b.copy(hidden = b.hidden + k)
+                                    defOpt -> b.copy(hidden = b.hidden - k, colors = b.colors - k)
+                                    else -> b.copy(hidden = b.hidden - k, colors = b.colors + (k to v))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { Pref("Restablecer badges", "Volver al estilo y colores de fábrica") { vm.update { setBadges(BadgeSettings()) }; main.message("Badges restablecidos") } }
 
         item { Section("Inicio y guía") }
         item { Toggle("Abrir el último canal al iniciar", null, s.openLastChannel) { v -> vm.update { setOpenLast(v) } } }
@@ -433,3 +485,26 @@ private fun Toggle(title: String, summary: String?, checked: Boolean, onChange: 
         Switch(checked = checked, onCheckedChange = null)
     }
 }
+
+/** Vista previa en vivo de cómo se ven los badges de un enlace. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BadgePreview(cfg: BadgeSettings) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Vista previa", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BadgeKind.entries.filter { cfg.visible(it) }.forEach { StreamBadge(it.sample, it, cfg) }
+        }
+        Text("Película de ejemplo (2025) 2160p WEB-DL", style = MaterialTheme.typography.titleMedium)
+        if (cfg.showAudio) Text("🔊 Latino · Inglés  ·  DD+ 5.1", style = MaterialTheme.typography.bodyMedium)
+    }
+}
+

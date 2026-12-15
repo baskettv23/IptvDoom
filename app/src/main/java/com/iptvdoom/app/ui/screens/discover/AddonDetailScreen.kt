@@ -364,37 +364,31 @@ internal fun StreamOptionRow(ranked: RankedStream, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun Badge(text: String, color: Color) {
-    Text(
-        text, color = if (color == MaterialTheme.colorScheme.surfaceVariant) MaterialTheme.colorScheme.onSurface else Color.Black,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-    )
-}
-
-/** Etiquetas técnicas del stream: idioma, calidad, HDR, origen, plataforma, audio, códec, tamaño… */
+/** Etiquetas técnicas del stream: idioma, calidad, HDR, origen, plataforma, audio, códec, tamaño…
+ *  Se ven como se configuren en Ajustes → Badges de los enlaces. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun StreamBadges(ranked: RankedStream) {
     val i = ranked.info
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val neutral = MaterialTheme.colorScheme.surfaceVariant
+    val cfg = com.iptvdoom.app.ui.components.rememberBadgeSettings().value
+    @Composable fun B(text: String, k: com.iptvdoom.app.data.settings.BadgeKind) {
+        if (cfg.visible(k)) com.iptvdoom.app.ui.components.StreamBadge(text, k, cfg)
+    }
     androidx.compose.foundation.layout.FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (i.cached) Badge("⚡ Listo", Color(0xFF4CAF50))
-        if (ranked.preferred) Badge("★ ${ranked.language?.label ?: ""}", primary)
-        i.resolution?.let { Badge(it, secondary) }
-        i.hdr.forEach { Badge(it, Color(0xFFB388FF)) }
-        i.source?.let { Badge(it, neutral) }
-        i.platform?.let { Badge(it, Color(0xFF00B0FF)) }
-        i.codec?.let { Badge(it, neutral) }
-        i.sizeGb?.let { Badge("%.1f GB".format(it), neutral) }
-        i.seeders?.let { Badge("👤 $it", neutral) }
+        if (i.cached) B("⚡ Listo", com.iptvdoom.app.data.settings.BadgeKind.CACHED)
+        if (ranked.preferred) B("★ ${ranked.language?.label ?: ""}", com.iptvdoom.app.data.settings.BadgeKind.LANGUAGE)
+        i.resolution?.let { B(it, com.iptvdoom.app.data.settings.BadgeKind.RESOLUTION) }
+        i.hdr.forEach { B(it, com.iptvdoom.app.data.settings.BadgeKind.HDR) }
+        i.source?.let { B(it, com.iptvdoom.app.data.settings.BadgeKind.SOURCE) }
+        i.platform?.let { B(it, com.iptvdoom.app.data.settings.BadgeKind.PLATFORM) }
+        i.codec?.let { B(it, com.iptvdoom.app.data.settings.BadgeKind.CODEC) }
+        i.sizeGb?.let { B("%.1f GB".format(it), com.iptvdoom.app.data.settings.BadgeKind.SIZE) }
+        i.seeders?.let { B("👤 $it", com.iptvdoom.app.data.settings.BadgeKind.SEEDERS) }
     }
+    if (!cfg.showAudio) return
     // Línea de audio: idiomas, formato y canales
     val audioParts = buildList {
         if (i.languages.isNotEmpty()) add("🔊 " + i.languages.joinToString(" · "))
