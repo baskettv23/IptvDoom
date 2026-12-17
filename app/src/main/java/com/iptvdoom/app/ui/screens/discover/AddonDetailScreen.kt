@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -72,6 +73,10 @@ import com.iptvdoom.app.ui.components.tvFocus
 import com.iptvdoom.app.util.toUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,7 +84,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Streams ya ordenados para la interfaz. */
-data class StreamsUi(val streams: List<RankedStream>, val hiddenOversized: Int, val errors: List<String>)
+data class StreamsUi(val streams: List<RankedStream>, val hiddenOversized: Int, val errors: List<String>, val pending: Int = 0)
+
+/** Tope de enlaces que se muestran (más no aporta y hace lenta la pantalla). */
+private const val MAX_STREAMS = 250
 
 @HiltViewModel
 class AddonDetailViewModel @Inject constructor(
@@ -135,14 +143,22 @@ class AddonDetailViewModel @Inject constructor(
 
     fun selectSeason(s: Int) { _season.value = s }
 
+    private var streamsJob: kotlinx.coroutines.Job? = null
+
     fun loadStreams(video: MetaVideo?) {
         _selectedVideo.value = video
         _streams.value = null
-        viewModelScope.launch {
-            val raw = repo.streams(type, video?.id ?: streamId())
-            // Idioma preferido primero y fuera los 4K que pasan del tamaño máximo
-            val ranked = ranker.rank(raw.streams)
-            _streams.value = StreamsUi(ranked.streams, ranked.hiddenOversized, raw.errors)
+        streamsJob?.cancel()
+        streamsJob = viewModelScope.launch {
+            // Resultados por partes: cada addon que responde se suma a la lista.
+            // Se ordena fuera del hilo principal y, si llegan muchos seguidos, solo el último.
+            repo.streamsProgressive(type, video?.id ?: streamId())
+                .conflate()
+                .collect { raw ->
+                    val ranked = withContext(Dispatchers.Default) { ranker.rank(raw.streams) }
+                    _streams.value = StreamsUi(ranked.streams.take(MAX_STREAMS), ranked.hiddenOversized, raw.errors, raw.pending)
+                    if (raw.pending > 0) delay(250)
+                }
         }
     }
 
@@ -190,7 +206,7 @@ class AddonDetailViewModel @Inject constructor(
         val label = "T${next.season}E${next.episode}" + next.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
         player.queueNext(key, com.iptvdoom.app.player.NextUp(label) {
             val raw = repo.streams(type, next.id)
-            val ranked = ranker.rank(raw.streams).streams.filter { it.option.target !is StreamTarget.External }
+            val ranked = withContext(Dispatchers.Default) { ranker.rank(raw.streams) }.streams.filter { it.option.target !is StreamTarget.External }
             // Se prueban los primeros enlaces hasta que uno se resuelva
             for (cand in ranked.take(4)) {
                 val r = runCatching { resolver.resolve(cand.option) { } }.getOrNull()
@@ -364,8 +380,9 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Streams", style = MaterialTheme.typography.titleLarge)
         when {
-            results == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Consultando addons…")
+            results == null || (results.streams.isEmpty() && results.pending > 0) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.padding(end = 8.dp))
+                Text(if (results == null) "Consultando addons…" else "Consultando ${results.pending} fuentes…")
             }
             else -> {
                 // Errores plegados: con muchos plugins/addons no deben tapar los enlaces
@@ -385,7 +402,12 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                     "${results.hiddenOversized} enlaces 4K ocultos por superar el tamaño máximo (Ajustes › Streams).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 )
-                if (results.streams.isEmpty()) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (results.streams.isEmpty() && results.pending == 0) Text("No hay streams disponibles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (results.pending > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
+                    Text("${results.streams.size} enlaces · buscando en ${results.pending} fuentes más…",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 val isTv = com.iptvdoom.app.ui.components.rememberIsTv()
                 var castOption by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<StreamOption?>(null) }
                 castOption?.let { opt ->
@@ -394,13 +416,21 @@ private fun StreamsBlock(results: StreamsUi?, vm: AddonDetailViewModel, main: Ma
                         vm.resolveForCast(opt, main) { req -> main.sendToTv(tv, req) }
                     }, onDismiss = { castOption = null })
                 }
-                results.streams.forEach { ranked ->
+                // Se dibujan de 20 en 20: cientos de filas a la vez congelaban la TV
+                var shown by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(20) }
+                results.streams.take(shown).forEach { ranked ->
                     StreamOptionRow(ranked, onCast = if (isTv) null else ({ castOption = ranked.option })) {
                         vm.play(ranked.option, main) { url ->
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 .onFailure { main.message("No hay ninguna app para abrir este enlace") }
                         }
                     }
+                }
+                if (results.streams.size > shown) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { shown += 20 },
+                        modifier = Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp)),
+                    ) { Text("Ver más enlaces (${results.streams.size - shown})") }
                 }
             }
         }

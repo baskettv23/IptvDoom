@@ -60,7 +60,7 @@ class ListTitleStreams @Inject constructor(
         val type = if (kind == MediaKind.MOVIE) "movie" else "series"
         val id = if (kind != MediaKind.MOVIE && season != null && episode != null) "$imdb:$season:$episode" else imdb
         val raw = hub.streams(type, id) { isTorrentioOrComet(it.name) }
-        val ranked = ranker.rank(raw.streams)
+        val ranked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ranker.rank(raw.streams) }
         return Found(type, id, ranked, raw.errors)
     }
 

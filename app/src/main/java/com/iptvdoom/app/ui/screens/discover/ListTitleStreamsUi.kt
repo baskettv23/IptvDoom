@@ -176,7 +176,13 @@ fun ListStreamsContent(vm: ListStreamsViewModel, main: MainViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 )
                 if (r.streams.isEmpty()) Text("Torrentio y Comet no tienen enlaces para este título.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                r.streams.forEach { ranked -> StreamOptionRow(ranked) { vm.play(ranked.option, main, context) } }
+                // De 20 en 20 para no congelar la TV con cientos de filas
+                var shown by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(20) }
+                r.streams.take(shown).forEach { ranked -> StreamOptionRow(ranked) { vm.play(ranked.option, main, context) } }
+                if (r.streams.size > shown) androidx.compose.material3.OutlinedButton(
+                    onClick = { shown += 20 },
+                    modifier = Modifier.fillMaxWidth().tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                ) { Text("Ver más enlaces (${r.streams.size - shown})") }
             }
         }
     }
