@@ -49,9 +49,6 @@ class MetadataRepository @Inject constructor(
 
     suspend fun anyConfigured(): Boolean = providers.any { it.isConfigured() }
 
-    /** Olvida todas las fichas guardadas: se vuelven a pedir al abrirlas. */
-    suspend fun clearCache() = dao.clear()
-
     /**
      * @param key clave del elemento (canal/película/serie) para la caché.
      * Devuelve null si no hay proveedores configurados o no hay resultado.
