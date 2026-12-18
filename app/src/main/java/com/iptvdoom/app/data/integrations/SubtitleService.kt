@@ -20,6 +20,7 @@ import javax.inject.Singleton
 class SubtitleService @Inject constructor(
     client: OkHttpClient,
     private val tmdb: TmdbProvider,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private val http = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
     private val base = "https://opensubtitles-v3.strem.io"
@@ -41,8 +42,35 @@ class SubtitleService @Inject constructor(
             // Español (spa/spl/es); se prefiere latino si viene marcado
             val es = all.filter { it.optString("lang").lowercase() in setOf("spa", "spl", "es", "es-mx", "es-419", "ea") }
             val pick = es.firstOrNull { it.optString("lang").lowercase() in setOf("spl", "es-mx", "es-419", "ea") } ?: es.firstOrNull()
-            pick?.optString("url")?.takeIf { it.startsWith("http") }
+            val url = pick?.optString("url")?.takeIf { it.startsWith("http") } ?: return@runCatching null
+            download(url)
         }.getOrNull()
+    }
+
+    /**
+     * Baja el subtítulo y lo deja como archivo .srt en UTF-8. Si lo que llega
+     * no es un SRT válido se descarta: un subtítulo roto hacía fallar todo
+     * el vídeo ("formato no compatible").
+     */
+    private fun download(url: String): String? {
+        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            if (!r.isSuccessful) return null
+            r.body?.bytes()
+        } ?: return null
+        if (bytes.size < 50 || bytes.size > 3_000_000) return null
+        // UTF-8 si es válido; si no, Windows-1252 (lo normal en subtítulos en español)
+        val text = runCatching {
+            java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        }.getOrElse { String(bytes, charset("windows-1252")) }
+            .removePrefix("\uFEFF").replace("\r\n", "\n")
+        if (!text.contains("-->")) return null
+        val dir = java.io.File(context.cacheDir, "subs").apply { mkdirs() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 7 * 86_400_000L }?.forEach { it.delete() }
+        val f = java.io.File(dir, "s${url.hashCode().toUInt()}.srt")
+        f.writeText(text)
+        return android.net.Uri.fromFile(f).toString()
     }
 
     private suspend fun imdbFor(kind: String, tmdbId: Int?): String? {

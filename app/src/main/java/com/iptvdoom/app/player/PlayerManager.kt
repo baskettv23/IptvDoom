@@ -468,13 +468,20 @@ class PlayerManager @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             val p = _player ?: return
+            val req = _request.value
             when {
+                // Un subtítulo de internet que falla no debe tumbar el vídeo: se quita y se sigue
+                externalSubs != null -> {
+                    externalSubs = null
+                    reload()
+                }
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     // Nos quedamos atrás de la ventana del directo: volver al borde
                     p.seekToDefaultPosition(); p.prepare()
                 }
                 !network.isOnline() -> _status.value = PlaybackStatus.Offline
-                !forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> {
+                !forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
+                    !(req != null && !req.isLive && Regex("\\.(mkv|mp4|avi|m4v|mov|webm|wmv|flv)$").containsMatchIn(req.url.lowercase().substringBefore('?'))) -> {
                     // Muchos directos son HLS sin extensión .m3u8: probar como HLS
                     forceHls = true
                     reload()
