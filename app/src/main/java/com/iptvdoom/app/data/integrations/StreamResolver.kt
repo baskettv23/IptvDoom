@@ -63,8 +63,14 @@ class StreamResolver @Inject constructor(
             // Sin debrid: el torrent se descarga y se ve dentro de la app
             val url = try {
                 torrent.prepare(t.infoHash, t.trackers, t.fileIdx, filename, onProgress)
-            } catch (e: UnsatisfiedLinkError) {
-                throw IntegrationException(ServiceId.STREMIO_ADDON, ErrorKind.UNKNOWN, "Este equipo no puede reproducir torrents dentro de la app")
+            } catch (e: IntegrationException) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Fallos del motor nativo: mensaje entendible en vez del nombre de una clase
+                throw IntegrationException(ServiceId.STREMIO_ADDON, ErrorKind.UNKNOWN,
+                    "No se pudo iniciar el motor de torrents (${e.javaClass.simpleName})")
             }
             return ResolvedStream.Playable(url, null, null, "Torrent")
         }

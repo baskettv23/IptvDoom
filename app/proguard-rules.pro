@@ -18,3 +18,9 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# libtorrent4j: el código nativo (JNI/SWIG) busca estas clases por su nombre;
+# si R8 las renombra o quita, el torrent falla con "org.libtorrent4j.swig.…"
+-keep class org.libtorrent4j.** { *; }
+-keepclassmembers class org.libtorrent4j.** { *; }
+-dontwarn org.libtorrent4j.**
