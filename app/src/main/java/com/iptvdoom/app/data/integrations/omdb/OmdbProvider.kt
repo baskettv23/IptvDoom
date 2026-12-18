@@ -55,6 +55,25 @@ class OmdbProvider @Inject constructor(
         return json
     }
 
+    private val rtCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Nota de Rotten Tomatoes ("93%") por id de IMDb, sacada de OMDb.
+     * Null sin clave de OMDb o si el título no tiene nota. Se recuerda en memoria.
+     */
+    suspend fun rottenTomatoes(imdbId: String): String? {
+        if (!imdbId.startsWith("tt") || !isConfigured()) return null
+        rtCache[imdbId]?.let { return it.ifBlank { null } }
+        val j = runCatching { request(mapOf("i" to imdbId.substringBefore(':'))) }.getOrNull() ?: return null
+        val arr = j.optJSONArray("Ratings")
+        val v = arr?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .firstOrNull { it.optString("Source").contains("Rotten", true) }?.optString("Value")
+        }.orEmpty()
+        rtCache[imdbId] = v
+        return v.ifBlank { null }
+    }
+
     override suspend fun test() {
         request(mapOf("i" to "tt0133093")) // The Matrix: comprobación mínima de la clave
     }
@@ -80,4 +99,10 @@ class OmdbProvider @Inject constructor(
             source = id,
         )
     }
+}
+
+/** "🍅 93%" fresco (60 % o más) o "🥀 45%" podrido, como en Rotten Tomatoes. */
+fun rottenLabel(v: String?): String? {
+    val n = v?.removeSuffix("%")?.toIntOrNull() ?: return null
+    return (if (n >= 60) "🍅 " else "🥀 ") + "$n% Rotten Tomatoes"
 }

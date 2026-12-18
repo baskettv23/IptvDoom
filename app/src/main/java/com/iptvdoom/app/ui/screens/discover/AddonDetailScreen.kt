@@ -97,7 +97,10 @@ class AddonDetailViewModel @Inject constructor(
     private val ranker: StreamRanker,
     private val player: com.iptvdoom.app.player.PlayerManager,
     private val profiles: com.iptvdoom.app.data.profiles.ProfileRepository,
+    private val omdb: com.iptvdoom.app.data.integrations.omdb.OmdbProvider,
 ) : ViewModel() {
+    private val _rotten = MutableStateFlow<String?>(null)
+    val rotten: StateFlow<String?> = _rotten.asStateFlow()
     val type: String = savedState["type"] ?: "movie"
     val id: String = savedState["id"] ?: ""
 
@@ -128,6 +131,7 @@ class AddonDetailViewModel @Inject constructor(
             runCatching { repo.meta(type, id) }
                 .onSuccess { m ->
                     _meta.value = m
+                    streamId().takeIf { it.startsWith("tt") }?.let { imdb -> launch { _rotten.value = omdb.rottenTomatoes(imdb) } }
                     val seasons = m?.videos?.mapNotNull { it.season }?.distinct()?.sorted().orEmpty()
                     _season.value = seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull()
                     // Películas (o metas sin vídeos): pedir streams ya
@@ -304,7 +308,8 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(m?.name ?: vm.id, style = MaterialTheme.typography.headlineMedium)
-                        val facts = listOfNotNull(m?.releaseInfo, m?.runtime, m?.rating?.let { "★ $it" }, m?.genres?.takeIf { it.isNotEmpty() }?.joinToString())
+                        val rotten by vm.rotten.collectAsState()
+                        val facts = listOfNotNull(m?.releaseInfo, m?.runtime, m?.rating?.let { "★ $it" }, com.iptvdoom.app.data.integrations.omdb.rottenLabel(rotten), m?.genres?.takeIf { it.isNotEmpty() }?.joinToString())
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary)
                         val myList by vm.myList.collectAsState()
                         val saved = myList.any { it.type == vm.type && it.id == vm.id }
@@ -463,7 +468,7 @@ internal fun StreamOptionRow(ranked: RankedStream, onCast: (() -> Unit)? = null,
             Text(
                 when (s.target) {
                     is StreamTarget.Url -> "${s.sourceName} · directo"
-                    is StreamTarget.Torrent -> "${s.sourceName} · torrent (necesita Real-Debrid o TorBox)"
+                    is StreamTarget.Torrent -> "${s.sourceName} · torrent (se ve en la app o con debrid)"
                     is StreamTarget.External -> "${s.sourceName} · se abre fuera de la app"
                 },
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,

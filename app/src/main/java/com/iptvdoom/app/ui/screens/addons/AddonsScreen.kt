@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Instancia pública de Magnetio (addon de torrents con buscador propio). */
+private const val MAGNETIO_HOST = "magnetio.duckdns.org"
 
 @HiltViewModel
 class AddonsViewModel @Inject constructor(
@@ -147,6 +151,36 @@ class AddonsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Torrentio, Comet y Magnetio solo con torrents (sin TorBox ni Real-Debrid):
+     * los enlaces son magnet y la app los reproduce dentro, por P2P.
+     */
+    fun installTorrentsOnly(onResult: (String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            runCatching {
+                settings.setAddonDebrid(AddonDebrid.NONE)
+                val out = ArrayList<String>()
+                removeExisting("torrentio.strem.fun")
+                torrentio.build(null).let { p ->
+                    out += runCatching { repo.install(p.url, "Torrentio"); "✔ Torrentio (torrents)" }.getOrElse { "✘ Torrentio: ${it.toUserMessage()}" }
+                }
+                CometPreset.OLD_HOSTS.forEach { removeExisting(it) }
+                comet.build(null).let { p ->
+                    out += runCatching { repo.install(p.url, "Comet"); "✔ Comet (torrents)" }.getOrElse { "✘ Comet: ${it.toUserMessage()}" }
+                }
+                removeExisting(MAGNETIO_HOST)
+                out += runCatching { repo.install("https://$MAGNETIO_HOST/manifest.json", "Magnetio"); "✔ Magnetio (torrents)" }
+                    .getOrElse { "✘ Magnetio: ${it.toUserMessage()}" }
+                out += "Los torrents se ven dentro de la app (Ajustes › Streams › Debrid: Ninguno)"
+                out
+            }.onSuccess { onResult(it.joinToString("\n")) }
+                .onFailure { onResult(it.toUserMessage()) }
+            _busy.value = false
+        }
+    }
+
     /** Quita instancias anteriores del mismo addon para no duplicar. */
     private suspend fun removeExisting(host: String) {
         repo.installedNow().filter { it.transportUrl.contains(host) }.forEach { repo.remove(it.transportUrl) }
@@ -212,7 +246,7 @@ fun AddonsScreen(main: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     )
                     Text("Servicio debrid para Torrentio y Comet:", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                         AddonDebrid.entries.forEach { d ->
                             FilterChip(
                                 selected = debrid == d, onClick = { vm.setDebrid(d) },
@@ -221,7 +255,10 @@ fun AddonsScreen(main: MainViewModel) {
                             )
                         }
                     }
-                    val debridSuffix = if (debrid == AddonDebrid.AUTO) "" else " con ${debrid.label}"
+                    Button(onClick = { vm.installTorrentsOnly(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
+                        Text("🧲 Solo torrents: Torrentio + Comet + Magnetio (se ven dentro de la app)")
+                    }
+                    val debridSuffix = if (debrid == AddonDebrid.AUTO || debrid == AddonDebrid.NONE) "" else " con ${debrid.label}"
                     Button(onClick = { vm.installTorrentio(main::message) }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
                         Text("Configurar Torrentio$debridSuffix (latino, 4K ≤ tamaño máx.)")
                     }

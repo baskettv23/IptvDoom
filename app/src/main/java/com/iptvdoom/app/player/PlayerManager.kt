@@ -88,6 +88,7 @@ class PlayerManager @Inject constructor(
     private val scrobbler: ScrobbleCoordinator,
     private val profiles: ProfileRepository,
     private val subtitles: SubtitleService,
+    private val torrent: com.iptvdoom.app.data.torrent.TorrentStreamer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -387,6 +388,8 @@ class PlayerManager @Inject constructor(
             profiles.progress(req, pos, dur)
         }
         _nextUp.value = null
+        // Torrent dentro de la app: se para y se borra al salir del vídeo
+        if (req?.url?.startsWith("http://127.0.0.1:") == true) torrent.stopCurrent()
         playJob?.cancel()
         retryJob?.cancel()
         progressJob?.cancel()

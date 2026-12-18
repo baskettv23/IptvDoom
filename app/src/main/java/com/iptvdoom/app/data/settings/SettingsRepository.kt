@@ -47,6 +47,8 @@ enum class StreamLanguage(val label: String) {
 
 /** Servicio debrid que usan Torrentio, Comet y la resolución de torrents. */
 enum class AddonDebrid(val label: String) {
+    /** Torrents directos, reproducidos dentro de la app (P2P). */
+    NONE("Ninguno: torrents dentro de la app"),
     BOTH("TorBox y Real-Debrid"),
     TORBOX("TorBox"),
     REAL_DEBRID("Real-Debrid"),

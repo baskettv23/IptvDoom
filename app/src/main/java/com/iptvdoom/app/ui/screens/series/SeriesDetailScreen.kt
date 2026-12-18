@@ -96,7 +96,10 @@ class SeriesViewModel @Inject constructor(
     private val schedules: SeriesScheduleRepository,
     val buildRequest: BuildPlaybackRequestUseCase,
     private val player: com.iptvdoom.app.player.PlayerManager,
+    private val omdb: com.iptvdoom.app.data.integrations.omdb.OmdbProvider,
 ) : ViewModel() {
+    private val _rotten = MutableStateFlow<String?>(null)
+    val rotten: StateFlow<String?> = _rotten.asStateFlow()
     private val key: String = savedState["key"] ?: ""
 
     /** Deja en cola el episodio siguiente (y así sucesivamente) para el reproductor. */
@@ -138,6 +141,7 @@ class SeriesViewModel @Inject constructor(
                 SeriesState.Loaded(s, eps, meta)
             }.onSuccess { loaded ->
                 _state.value = loaded
+                loaded.meta?.imdbId?.let { imdb -> launch { _rotten.value = omdb.rottenTomatoes(imdb) } }
                 // Fechas de emisión y próximo episodio (TMDb), sin retrasar la lista
                 val tmdbId = loaded.meta?.tmdbId ?: return@onSuccess
                 runCatching { schedules.schedule(tmdbId, loaded.episodes.map { it.season }.toSet()) }.getOrNull()?.let { sch ->
@@ -178,7 +182,8 @@ fun SeriesDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(s.series.name, style = MaterialTheme.typography.headlineMedium)
                         (s.meta?.rating?.let { "%.1f".format(it) } ?: s.series.rating)?.let {
-                            Text("★ $it" + (s.meta?.genres?.let { g -> "  ·  $g" } ?: ""), color = MaterialTheme.colorScheme.secondary)
+                            Text("★ $it" + (com.iptvdoom.app.data.integrations.omdb.rottenLabel(vm.rotten.collectAsState().value)?.let { r -> "  ·  $r" } ?: "") +
+                                (s.meta?.genres?.let { g -> "  ·  $g" } ?: ""), color = MaterialTheme.colorScheme.secondary)
                         }
                         s.schedule?.let { sch ->
                             NextEpisodeBanner(

@@ -32,6 +32,7 @@ sealed interface ResolvedStream {
 class StreamResolver @Inject constructor(
     private val debrid: Set<@JvmSuppressWildcards DebridService>,
     private val settings: SettingsRepository,
+    private val torrent: com.iptvdoom.app.data.torrent.TorrentStreamer,
 ) {
     /** Tiempo máximo esperando a que el debrid tenga el torrent listo. */
     private val maxWaitMs = 90_000L
@@ -50,17 +51,22 @@ class StreamResolver @Inject constructor(
 
     private suspend fun resolveTorrent(t: StreamTarget.Torrent, filename: String?, onProgress: (String) -> Unit): ResolvedStream {
         // Primero el debrid elegido en Ajustes › Streams (TorBox por defecto)
-        val preferred = when (settings.current().addonDebrid) {
+        val mode = settings.current().addonDebrid
+        val preferred = when (mode) {
             AddonDebrid.TORBOX -> ServiceId.TORBOX
             AddonDebrid.REAL_DEBRID -> ServiceId.REAL_DEBRID
-            AddonDebrid.AUTO, AddonDebrid.BOTH -> null
+            AddonDebrid.AUTO, AddonDebrid.BOTH, AddonDebrid.NONE -> null
         }
-        val services = debrid.sortedWith(compareBy({ it.id != preferred }, { it.id.ordinal })).filter { it.isConfigured() }
+        val services = if (mode == AddonDebrid.NONE) emptyList()
+        else debrid.sortedWith(compareBy({ it.id != preferred }, { it.id.ordinal })).filter { it.isConfigured() }
         if (services.isEmpty()) {
-            throw IntegrationException(
-                ServiceId.STREMIO_ADDON, ErrorKind.NOT_CONFIGURED,
-                "Este stream es un torrent: configura Real-Debrid o TorBox en Servicios para reproducirlo",
-            )
+            // Sin debrid: el torrent se descarga y se ve dentro de la app
+            val url = try {
+                torrent.prepare(t.infoHash, t.trackers, t.fileIdx, filename, onProgress)
+            } catch (e: UnsatisfiedLinkError) {
+                throw IntegrationException(ServiceId.STREMIO_ADDON, ErrorKind.UNKNOWN, "Este equipo no puede reproducir torrents dentro de la app")
+            }
+            return ResolvedStream.Playable(url, null, null, "Torrent")
         }
         val magnet = buildString {
             append("magnet:?xt=urn:btih:").append(t.infoHash)

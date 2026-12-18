@@ -258,7 +258,12 @@ fun HomeScreen(
             RowTitle("Continuar viendo")
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(cont, key = { it.key }) { c ->
-                    ContinueCard(c, onClick = { main.resume(c) }, onRemove = { vm.profiles.removeContinue(c.key) })
+                    ContinueCard(c, onClick = {
+                        val r = c.request
+                        // Los torrents de la app no se pueden reanudar por URL: se abre la ficha
+                        if (r.url.startsWith("http://127.0.0.1:") && r.detailType != null && r.detailId != null) onOpen(r.detailType, r.detailId)
+                        else main.resume(c)
+                    }, onRemove = { vm.profiles.removeContinue(c.key) })
                 }
             }
         }

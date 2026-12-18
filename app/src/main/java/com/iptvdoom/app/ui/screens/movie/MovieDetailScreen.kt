@@ -83,8 +83,11 @@ class MovieDetailViewModel @Inject constructor(
     private val metadata: MetadataRepository,
     private val tracking: TrackingService,
     val buildRequest: BuildPlaybackRequestUseCase,
+    private val omdb: com.iptvdoom.app.data.integrations.omdb.OmdbProvider,
 ) : ViewModel() {
     private val key: String = savedState["key"] ?: ""
+    private val _rotten = MutableStateFlow<String?>(null)
+    val rotten: StateFlow<String?> = _rotten.asStateFlow()
     private val _ui = MutableStateFlow<MovieUi?>(null)
     val ui: StateFlow<MovieUi?> = _ui.asStateFlow()
 
@@ -103,6 +106,7 @@ class MovieDetailViewModel @Inject constructor(
                 .getOrElse { error = it.toUserMessage(); null }
             val tracked = meta != null && (meta.tmdbId != null || meta.imdbId != null) && tracking.isConnected()
             _ui.value = MovieUi(c, meta, error, channels.resumePosition(c.key), tracked, metaDone = true)
+            meta?.imdbId?.let { _rotten.value = omdb.rottenTomatoes(it) }
         }
     }
 
@@ -166,6 +170,7 @@ fun MovieDetailScreen(main: MainViewModel, onBack: () -> Unit) {
                         meta?.year?.toString(),
                         meta?.runtimeMinutes?.let { "${it} min" },
                         meta?.rating?.let { "★ %.1f".format(it) } ?: ui.channel.rating?.let { "★ $it" },
+                        com.iptvdoom.app.data.integrations.omdb.rottenLabel(vm.rotten.collectAsState().value),
                         meta?.genres,
                     )
                     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary)

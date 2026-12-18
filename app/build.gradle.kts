@@ -141,6 +141,10 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
+    // Torrents dentro de la app (sin debrid): libtorrent para TV y móviles ARM
+    implementation(libs.libtorrent4j)
+    implementation(libs.libtorrent4j.arm64)
+    implementation(libs.libtorrent4j.arm)
     implementation(libs.coil.gif)
     implementation(libs.kotlinx.coroutines.android)
 
