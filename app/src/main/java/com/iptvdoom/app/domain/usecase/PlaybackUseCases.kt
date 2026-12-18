@@ -36,7 +36,7 @@ class BuildPlaybackRequestUseCase @Inject constructor(
     fun forEpisode(series: Channel, ep: Episode, showMeta: MediaMetadata? = null) = PlaybackRequest(
         key = "${series.key}:E:${ep.id}", title = "${series.name} · T${ep.season}E${ep.number}",
         url = ep.streamUrl, logo = ep.image ?: series.logo, isLive = false,
-        userAgent = null, referrer = null, playlistId = series.playlistId, group = null,
+        userAgent = series.userAgent, referrer = series.referrer, playlistId = series.playlistId, group = null,
         subtitle = ep.title,
         tracking = showMeta?.takeIf { it.tmdbId != null || it.imdbId != null }
             ?.let { TrackedItem.Episode(it.tmdbId, it.imdbId, ep.season, ep.number, it.title) },

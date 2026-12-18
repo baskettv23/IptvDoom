@@ -118,7 +118,7 @@ class MainViewModel @Inject constructor(
     fun open(channel: Channel) {
         viewModelScope.launch {
             withParentalCheck(channel.playlistId, channel.group, channel.name) {
-                if (channel.type == ContentType.SERIES && channel.seriesId != null) {
+                if (channel.type == ContentType.SERIES && (channel.seriesId != null || com.iptvdoom.app.domain.usecase.M3uSeries.isGroupKey(channel.key))) {
                     _events.trySend(UiEvent.OpenSeries(channel.key))
                 } else if (channel.type == ContentType.MOVIE) {
                     _events.trySend(UiEvent.OpenMovie(channel.key)) // ficha con TMDb/OMDb

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.onEach
@@ -125,8 +126,11 @@ class BrowseViewModel @Inject constructor(
                         (f.group != null || parental.unlockedThisSession || c.group !in lockedNames) &&
                         // Canales de adultos sueltos en otras categorías
                         (!blockAdult || parental.unlockedThisSession || !AdultFilter.isAdult(c.name))
+                }.let { list ->
+                    // Series M3U con episodios sueltos: una tarjeta por serie
+                    if (t == ContentType.SERIES) com.iptvdoom.app.domain.usecase.M3uSeries.group(list) else list
                 }
-            }
+            }.flowOn(kotlinx.coroutines.Dispatchers.Default)
                 .onEach { itemCache[key] = it }
                 .onStart { itemCache[key]?.let { emit(it) } }
         }

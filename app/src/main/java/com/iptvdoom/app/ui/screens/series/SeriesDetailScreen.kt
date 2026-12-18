@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 sealed interface SeriesState {
@@ -118,10 +119,20 @@ class SeriesViewModel @Inject constructor(
         _state.value = SeriesState.Loading
         viewModelScope.launch {
             runCatching {
-                val s = channels.get(key) ?: throw AppException("La serie ya no existe.")
-                val p = playlists.get(s.playlistId) ?: throw AppException("La lista ya no existe.")
-                val acc = playlists.xtreamAccount(p) ?: throw AppException("Solo disponible en listas Xtream.")
-                val eps = xtream.seriesEpisodes(acc, s.seriesId ?: 0, p.userAgent)
+                val (s, eps) = if (com.iptvdoom.app.domain.usecase.M3uSeries.isGroupKey(key)) {
+                    // Serie M3U agrupada: los episodios son las entradas sueltas de la lista
+                    val (pid, show) = com.iptvdoom.app.domain.usecase.M3uSeries.fromKey(key) ?: throw AppException("Serie no válida.")
+                    val entries = channels.channels(pid, com.iptvdoom.app.domain.model.ContentType.SERIES, null, show, null, null).first()
+                    val eps = com.iptvdoom.app.domain.usecase.M3uSeries.episodesOf(show, entries)
+                    if (eps.isEmpty()) throw AppException("No encontré los episodios de esta serie.")
+                    val first = entries.first { e -> eps.any { it.id == e.key } }
+                    first.copy(key = key, name = show, streamUrl = "", seriesId = null) to eps
+                } else {
+                    val s = channels.get(key) ?: throw AppException("La serie ya no existe.")
+                    val p = playlists.get(s.playlistId) ?: throw AppException("La lista ya no existe.")
+                    val acc = playlists.xtreamAccount(p) ?: throw AppException("Solo disponible en listas Xtream.")
+                    s to xtream.seriesEpisodes(acc, s.seriesId ?: 0, p.userAgent)
+                }
                 // Ficha opcional (TMDb/OMDb): sinopsis, póster e ids para Trakt
                 val meta = runCatching { metadata.forItem(s.key, s.name, MediaKind.SERIES) }.getOrNull()
                 SeriesState.Loaded(s, eps, meta)
