@@ -91,7 +91,24 @@ class SettingsViewModel @Inject constructor(
     private val channels: ChannelRepository,
     val transfer: TransferManager,
     val sender: TransferSender,
+    private val metadata: com.iptvdoom.app.data.integrations.MetadataRepository,
+    private val http: okhttp3.OkHttpClient,
 ) : ViewModel() {
+    /** Borra fichas y respuestas guardadas de TMDb: todo se pide de nuevo. */
+    fun refreshTmdb(onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                metadata.clearCache()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    http.cache?.urls()?.let { it2 ->
+                        while (it2.hasNext()) if (it2.next().contains("themoviedb.org")) it2.remove()
+                    }
+                }
+            }.onSuccess { onDone("Fichas de TMDb actualizadas: se cargarán de nuevo al abrirlas") }
+                .onFailure { onDone("No se pudo vaciar la caché de TMDb") }
+        }
+    }
+
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun update(block: suspend SettingsRepository.() -> Unit) {
@@ -223,6 +240,12 @@ fun SettingsScreen(main: MainViewModel) {
         item { Toggle("Siguiente episodio automático", "Al acabar un episodio empieza el siguiente (con cuenta regresiva)", s.autoNextEpisode) { v -> vm.update { setAutoNextEpisode(v) } } }
         item { Toggle("Botón \"Saltar intro\"", "En los primeros minutos de cada episodio", s.skipIntroButton) { v -> vm.update { setSkipIntroButton(v) } } }
         item { Toggle("Tráileres en Inicio", "La portada de Inicio reproduce el tráiler sin sonido", s.homeTrailers) { v -> vm.update { setHomeTrailers(v) } } }
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Pref("Actualizar fichas de TMDb", "Vuelve a descargar sinopsis, pósters, notas y novedades de TMDb (se refrescan solas cada 7 días)") {
+                vm.refreshTmdb { msg -> android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
         item {
             Pref("Formato de directos Xtream", if (s.xtreamFormat == XtreamFormat.TS) "MPEG-TS (.ts)" else "HLS (.m3u8)") {
                 ask("Formato", listOf(XtreamFormat.TS to "MPEG-TS (.ts) – más compatible", XtreamFormat.HLS to "HLS (.m3u8) – permite timeshift"), s.xtreamFormat) {

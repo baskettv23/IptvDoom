@@ -34,7 +34,7 @@ object TitleParser {
 
 /**
  * Fichas de películas y series. Consulta los proveedores por prioridad
- * (TMDb y luego OMDb) y guarda el resultado en Room 30 días; los "no
+ * (TMDb y luego OMDb) y guarda el resultado en Room 7 días; los "no
  * encontrado" se recuerdan 3 días para no gastar cuota.
  */
 @Singleton
@@ -43,10 +43,14 @@ class MetadataRepository @Inject constructor(
     db: AppDatabase,
 ) {
     private val dao = db.metadataDao()
-    private val ttlFound = 30L * 24 * 3600_000
+    // 7 días: así los cambios de TMDb (sinopsis, póster, nota) llegan pronto
+    private val ttlFound = 7L * 24 * 3600_000
     private val ttlMissing = 3L * 24 * 3600_000
 
     suspend fun anyConfigured(): Boolean = providers.any { it.isConfigured() }
+
+    /** Olvida todas las fichas guardadas: se vuelven a pedir al abrirlas. */
+    suspend fun clearCache() = dao.clear()
 
     /**
      * @param key clave del elemento (canal/película/serie) para la caché.
