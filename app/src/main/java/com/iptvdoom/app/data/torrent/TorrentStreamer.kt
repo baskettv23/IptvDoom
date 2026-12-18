@@ -29,6 +29,17 @@ import javax.inject.Singleton
  * de la app, que lo ve mientras baja. Solo hay un torrent activo a la vez y
  * sus archivos se borran al abrir otro o al reiniciar la app.
  */
+/** Estado del torrent mientras se prepara (para la barra de progreso). */
+data class TorrentProgress(
+    val searching: Boolean,
+    val peers: Int = 0,
+    val seeds: Int = 0,
+    val speedKb: Int = 0,
+    /** 0..1 del búfer inicial. */
+    val buffer: Float = 0f,
+    val startedAt: Long = System.currentTimeMillis(),
+)
+
 @Singleton
 class TorrentStreamer @Inject constructor(@ApplicationContext private val context: Context) {
     private val videoExt = setOf("mkv", "mp4", "avi", "m4v", "mov", "webm", "ts", "wmv", "mpg", "mpeg", "flv")
@@ -37,6 +48,10 @@ class TorrentStreamer @Inject constructor(@ApplicationContext private val contex
     private var session: SessionManager? = null
     private var server: Server? = null
     @Volatile private var current: Active? = null
+
+    private val _progress = kotlinx.coroutines.flow.MutableStateFlow<TorrentProgress?>(null)
+    /** Progreso del torrent que se está preparando (null si ninguno). */
+    val progress: kotlinx.coroutines.flow.StateFlow<TorrentProgress?> = _progress
 
     private class Active(val handle: TorrentHandle, val info: TorrentInfo, val fileIndex: Int, val file: File, val size: Long, val name: String)
 
@@ -72,6 +87,22 @@ class TorrentStreamer @Inject constructor(@ApplicationContext private val contex
         infoHash: String, trackers: List<String>, fileIdx: Int?, filename: String?,
         onProgress: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        _progress.value = TorrentProgress(searching = true, startedAt = started)
+        var ok = false
+        try {
+            prepareInner(infoHash, trackers, fileIdx, filename, onProgress, started).also { ok = true }
+        } finally {
+            _progress.value = null
+            // Cancelado o con error: no dejar el torrent descargando
+            if (!ok) stopCurrent()
+        }
+    }
+
+    private suspend fun prepareInner(
+        infoHash: String, trackers: List<String>, fileIdx: Int?, filename: String?,
+        onProgress: (String) -> Unit, started: Long,
+    ): String {
         val sm = ensureStarted()
         stopCurrent()
         val magnet = buildString {
@@ -110,6 +141,7 @@ class TorrentStreamer @Inject constructor(@ApplicationContext private val contex
             val have = wanted.count { th.havePiece(it) }
             if (have == wanted.size) break
             val st = th.status()
+            _progress.value = TorrentProgress(false, st.numPeers(), st.numSeeds(), st.downloadRate() / 1024, have.toFloat() / wanted.size, started)
             onProgress("Torrent: ${st.numPeers()} pares · ${st.downloadRate() / 1024} KB/s · búfer ${have * 100 / wanted.size}%")
             if (System.currentTimeMillis() > deadline) {
                 stopCurrent()
@@ -117,8 +149,9 @@ class TorrentStreamer @Inject constructor(@ApplicationContext private val contex
             }
             delay(700)
         }
+        _progress.value = TorrentProgress(false, buffer = 1f, startedAt = started)
         val port = ensureServer().listeningPort
-        "http://127.0.0.1:$port/stream/${infoHash.lowercase()}/${URLEncoder.encode(active.name, "UTF-8")}"
+        return "http://127.0.0.1:$port/stream/${infoHash.lowercase()}/${URLEncoder.encode(active.name, "UTF-8")}"
     }
 
     /** Detiene y borra el torrent activo. */

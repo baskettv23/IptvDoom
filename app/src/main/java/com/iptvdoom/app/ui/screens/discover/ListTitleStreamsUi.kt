@@ -74,7 +74,9 @@ sealed interface ListStreamsState {
 class ListStreamsViewModel @Inject constructor(
     private val finder: ListTitleStreams,
     private val resolver: StreamResolver,
+    torrent: com.iptvdoom.app.data.torrent.TorrentStreamer,
 ) : ViewModel() {
+    val torrentProgress = torrent.progress
     private val _state = MutableStateFlow<ListStreamsState>(ListStreamsState.Idle)
     val state: StateFlow<ListStreamsState> = _state.asStateFlow()
     private val _query = MutableStateFlow<ListTitleQuery?>(null)
@@ -208,12 +210,8 @@ fun ListStreamsDialog(vm: ListStreamsViewModel, main: MainViewModel) {
 private fun ResolvingDialog(vm: ListStreamsViewModel) {
     val resolving by vm.resolving.collectAsState()
     resolving?.let { msg ->
-        AlertDialog(
-            onDismissRequest = vm::cancelResolve,
-            title = { Text("Preparando stream") },
-            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text(msg) } },
-            confirmButton = { TextButton(onClick = vm::cancelResolve) { Text("Cancelar") } },
-        )
+        val torrentProgress by vm.torrentProgress.collectAsState()
+        com.iptvdoom.app.ui.components.PreparingDialog(msg, torrentProgress, vm::cancelResolve)
     }
 }
 

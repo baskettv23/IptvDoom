@@ -98,7 +98,9 @@ class AddonDetailViewModel @Inject constructor(
     private val player: com.iptvdoom.app.player.PlayerManager,
     private val profiles: com.iptvdoom.app.data.profiles.ProfileRepository,
     private val omdb: com.iptvdoom.app.data.integrations.omdb.OmdbProvider,
+    torrent: com.iptvdoom.app.data.torrent.TorrentStreamer,
 ) : ViewModel() {
+    val torrentProgress = torrent.progress
     private val _rotten = MutableStateFlow<String?>(null)
     val rotten: StateFlow<String?> = _rotten.asStateFlow()
     val type: String = savedState["type"] ?: "movie"
@@ -371,12 +373,8 @@ fun AddonDetailScreen(main: MainViewModel, onBack: () -> Unit) {
     }
 
     resolving?.let { msg ->
-        AlertDialog(
-            onDismissRequest = vm::cancelResolve,
-            title = { Text("Preparando stream") },
-            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text(msg) } },
-            confirmButton = { TextButton(onClick = vm::cancelResolve) { Text("Cancelar") } },
-        )
+        val torrentProgress by vm.torrentProgress.collectAsState()
+        com.iptvdoom.app.ui.components.PreparingDialog(msg, torrentProgress, vm::cancelResolve)
     }
 }
 
