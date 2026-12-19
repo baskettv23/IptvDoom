@@ -10,6 +10,7 @@ import com.iptvdoom.app.domain.integrations.ServiceId
 import com.iptvdoom.app.domain.integrations.StreamOption
 import com.iptvdoom.app.domain.integrations.StreamTarget
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -78,15 +79,37 @@ class StreamResolver @Inject constructor(
             append("magnet:?xt=urn:btih:").append(t.infoHash)
             t.trackers.take(10).forEach { append("&tr=").append(URLEncoder.encode(it, "UTF-8")) }
         }
-        var lastError: IntegrationException? = null
-        for (s in services) {
-            try {
-                return ResolvedStream.Playable(resolveWith(s, magnet, t.infoHash, t.fileIdx, filename, onProgress), null, null, s.id.label)
-            } catch (e: IntegrationException) {
-                lastError = e // probar el siguiente servicio
-            }
+        if (services.size == 1) {
+            val s = services.first()
+            return ResolvedStream.Playable(resolveWith(s, magnet, t.infoHash, t.fileIdx, filename, onProgress), null, null, s.id.label)
         }
-        throw lastError ?: IntegrationException(ServiceId.STREMIO_ADDON, ErrorKind.UNKNOWN)
+        // Varios debrid (TorBox y Real-Debrid): se piden a la vez y gana el primero
+        // que tenga el vídeo listo; así no se espera 90 s a uno que no lo tiene en caché.
+        val status = java.util.concurrent.ConcurrentHashMap<ServiceId, String>()
+        val (url, winner) = kotlinx.coroutines.coroutineScope {
+            val done = kotlinx.coroutines.CompletableDeferred<Pair<String, DebridService>>()
+            val errors = java.util.Collections.synchronizedList(mutableListOf<IntegrationException>())
+            val jobs = services.map { s ->
+                launch {
+                    try {
+                        val u = resolveWith(s, magnet, t.infoHash, t.fileIdx, filename) { msg ->
+                            status[s.id] = msg
+                            onProgress(services.mapNotNull { status[it.id] }.joinToString("\n"))
+                        }
+                        done.complete(u to s)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val ie = e as? IntegrationException ?: IntegrationException(s.id, ErrorKind.UNKNOWN, e.message ?: "error")
+                        errors += ie
+                        status[s.id] = "${s.id.label}: ✘ ${ie.message ?: "error"}"
+                        if (errors.size == services.size) done.completeExceptionally(errors.first())
+                    }
+                }
+            }
+            try { done.await() } finally { jobs.forEach { it.cancel() } }
+        }
+        return ResolvedStream.Playable(url, null, null, winner.id.label)
     }
 
     private suspend fun resolveWith(
