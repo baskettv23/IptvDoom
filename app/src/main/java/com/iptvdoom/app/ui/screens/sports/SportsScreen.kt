@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +106,7 @@ class SportsViewModel @Inject constructor(private val repo: SportsSitesRepositor
  * vivo (las listas de FMHYPlay / FREE-MEDIA). Cada sitio se abre dentro de la app.
  */
 @Composable
-fun SportsScreen(onOpenSite: (url: String, title: String) -> Unit) {
+fun SportsScreen(onOpenSite: (urls: List<String>, title: String) -> Unit) {
     val vm: SportsViewModel = hiltViewModel()
     val data by vm.data.collectAsState()
     val error by vm.error.collectAsState()
@@ -151,11 +152,11 @@ fun SportsScreen(onOpenSite: (url: String, title: String) -> Unit) {
                     }
                     if (sports.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { Section("Sitios de deportes", sports.size) }
-                        items(sports, key = { "s" + it.url }) { s -> SiteCard(s) { onOpenSite(s.url, s.name) } }
+                        items(sports, key = { "s" + it.url }) { s -> SiteCard(s) { onOpenSite(listOf(s.url) + s.mirrors, s.name) } }
                     }
                     if (live.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { Section("TV en vivo", live.size) }
-                        items(live, key = { "l" + it.url }) { s -> SiteCard(s) { onOpenSite(s.url, s.name) } }
+                        items(live, key = { "l" + it.url }) { s -> SiteCard(s) { onOpenSite(listOf(s.url) + s.mirrors, s.name) } }
                     }
                 }
             }
@@ -174,7 +175,7 @@ fun SportsScreen(onOpenSite: (url: String, title: String) -> Unit) {
                         Row(
                             Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { event = null; onOpenSite(url, "${e.title} · $name") }.padding(12.dp),
+                                .clickable { event = null; onOpenSite(listOf(url), "${e.title} · $name") }.padding(12.dp),
                         ) { Text("▶  $name", fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -228,20 +229,85 @@ private fun SiteCard(s: SportsSite, onClick: () -> Unit) {
     }
 }
 
+/** Hosts de publicidad y rastreo que el navegador no carga. */
+private val AD_HOSTS = listOf(
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com", "googletagmanager.com",
+    "adservice.google", "popads.net", "popcash.net", "propellerads", "adsterra", "exoclick", "juicyads", "hilltopads",
+    "a-ads.com", "adcash", "onclickads", "onclckmn", "clickadu", "trafficjunky", "mgid.com", "taboola", "outbrain",
+    "revcontent", "adnxs.com", "rubiconproject", "pubmatic", "criteo", "yandex.ru/ads", "mc.yandex", "histats",
+    "disqusads", "bidvertiser", "zeroredirect", "adskeeper", "realsrv", "acint.net", "highperformanceformat",
+    "profitableratecpm", "effectivegatecpm", "displayvertising", "monetag", "galaksion", "richpush", "pushance",
+)
+
+private fun isAd(host: String?): Boolean = host != null && AD_HOSTS.any { host.contains(it) }
+
+/** Stream de vídeo visto en la página (lista HLS o DASH) con las cabeceras con que se pidió. */
+private data class Hit(val url: String, val headers: Map<String, String>, val master: Boolean)
+
+private val PROMO = Regex("/(promo|promos|preroll|pre-roll|bumper|ads?)/", RegexOption.IGNORE_CASE)
+private val CARRIED = Regex("[?&][^=&]+=(https?(?::|%3A)[^&]+)", RegexOption.IGNORE_CASE)
+
+/** Ruta del vídeo (o la que va dentro de un proxy ?url=…) sin parámetros, en minúsculas. */
+private fun mediaPath(url: String): String {
+    var u = url
+    val plain = u.substringBefore('?').substringBefore('#').lowercase()
+    if (!Regex("\\.(m3u8|mpd)$").containsMatchIn(plain)) {
+        CARRIED.find(u)?.groupValues?.get(1)?.let { inner ->
+            runCatching { java.net.URLDecoder.decode(inner, "UTF-8") }.getOrNull()?.takeIf { it.startsWith("http") }?.let { u = it }
+        }
+    }
+    return u.substringBefore('?').substringBefore('#').lowercase()
+}
+
 /**
- * Navegador para los sitios de deportes: vídeo a pantalla completa, sin
- * ventanas emergentes y sin saltar a otras webs (así se cortan casi todos
- * los anuncios que redirigen). Atrás vuelve dentro del sitio.
+ * Navegador para los sitios de deportes, pensado para la TV:
+ * - Detecta el vídeo que carga la página (HLS/DASH, también dentro de iframes)
+ *   y lo pasa solo al reproductor de la app, con sus cabeceras.
+ * - Bloquea anuncios conocidos, ventanas emergentes y saltos automáticos a otras webs.
+ * - Si el sitio no abre, prueba sus espejos.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun SiteWebScreen(url: String, title: String, onBack: () -> Unit) {
+fun SiteWebScreen(urls: List<String>, title: String, main: com.iptvdoom.app.ui.MainViewModel, onBack: () -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var blocked by remember { mutableIntStateOf(0) }
+    var mirror by remember { mutableIntStateOf(0) }
     var fullView by remember { mutableStateOf<View?>(null) }
     var fullCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
-    val home = remember(url) { runCatching { java.net.URI(url).host.removePrefix("www.") }.getOrDefault("") }
+    val hits = remember { androidx.compose.runtime.mutableStateListOf<Hit>() }
+    var handedOff by remember { mutableStateOf<String?>(null) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val first = urls.firstOrNull().orEmpty()
+    val home = remember(first) { runCatching { java.net.URI(first).host.removePrefix("www.") }.getOrDefault("") }
+    val isTv = com.iptvdoom.app.ui.components.rememberIsTv()
+
+    fun best(): Hit? = hits.lastOrNull { it.master } ?: hits.firstOrNull()
+
+    fun play(h: Hit) {
+        handedOff = h.url
+        // Que la página no siga sonando detrás del reproductor
+        web?.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.pause();v.muted=true})", null)
+        web?.onPause()
+        val ua = h.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: web?.settings?.userAgentString
+        val ref = h.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: web?.url ?: first
+        main.play(
+            com.iptvdoom.app.domain.model.PlaybackRequest(
+                key = "web:" + mediaPath(h.url), title = title, url = h.url, logo = null, isLive = true,
+                userAgent = ua, referrer = ref, playlistId = -1, group = null, subtitle = home,
+            )
+        )
+    }
+
+    // Primer vídeo encontrado: al reproductor de la app (una vez; el botón queda para volver a abrirlo)
+    androidx.compose.runtime.LaunchedEffect(hits.size) {
+        val h = best() ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(900) // suele llegar la lista "master" justo después
+        val b = best() ?: h
+        if (handedOff == null) play(b)
+        runCatching { focus.requestFocus() }
+    }
 
     BackHandler {
         when {
@@ -251,14 +317,25 @@ fun SiteWebScreen(url: String, title: String, onBack: () -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { web?.let { runCatching { it.stopLoading(); it.loadUrl("about:blank"); it.destroy() } } } }
+    // Al volver del reproductor, la página sigue activa (por si quieres otro canal)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) web?.onResume()
+        }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (blocked > 0) Text("🛡 $blocked bloqueados", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                IconButton(onClick = { web?.reload() }, modifier = Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Recargar") }
+                if (blocked > 0) Text("🛡 $blocked  ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (urls.size > 1) TextButton(onClick = { mirror = (mirror + 1) % urls.size; hits.clear(); handedOff = null; web?.loadUrl(urls[mirror]) },
+                    modifier = Modifier.tvFocus()) { Text("Espejo ${mirror + 1}/${urls.size}") }
+                IconButton(onClick = { hits.clear(); handedOff = null; web?.reload() }, modifier = Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Recargar") }
             }
             if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
             AndroidView(
@@ -273,18 +350,43 @@ fun SiteWebScreen(url: String, title: String, onBack: () -> Unit) {
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
+                        isFocusable = true
+                        isFocusableInTouchMode = true
                         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                                val u = request.url.toString()
+                                if (isAd(request.url.host)) {
+                                    mainHandler.post { blocked++ }
+                                    return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                                }
+                                val p = mediaPath(u)
+                                if ((p.endsWith(".m3u8") || p.endsWith(".mpd")) && !PROMO.containsMatchIn(p) && !isAd(android.net.Uri.parse(u).host)) {
+                                    val hit = Hit(u, request.requestHeaders ?: emptyMap(), p.contains("master") || p.contains("index") || p.contains("playlist"))
+                                    mainHandler.post { if (hits.size < 20 && hits.none { it.url == u }) hits.add(hit) }
+                                }
+                                return null
+                            }
+
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val u = request.url
                                 if (u.scheme != "http" && u.scheme != "https") { blocked++; return true } // intent://, market://…
-                                // Solo marcos principales: saltar a otro dominio suele ser publicidad
-                                if (request.isForMainFrame && request.hasGesture().not()) {
+                                if (isAd(u.host)) { blocked++; return true }
+                                // Saltos sin que el usuario toque nada hacia otra web: casi siempre publicidad
+                                if (request.isForMainFrame && !request.hasGesture()) {
                                     val h = u.host?.removePrefix("www.").orEmpty()
                                     val base = home.substringAfter('.').takeIf { it.contains('.') } ?: home
                                     if (home.isNotBlank() && !h.endsWith(base) && !base.endsWith(h.substringAfter('.'))) { blocked++; return true }
                                 }
                                 return false
+                            }
+
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                                // El sitio principal no abre: probar el siguiente espejo
+                                if (request.isForMainFrame && mirror + 1 < urls.size) {
+                                    mirror++
+                                    view.loadUrl(urls[mirror])
+                                }
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
@@ -294,7 +396,8 @@ fun SiteWebScreen(url: String, title: String, onBack: () -> Unit) {
                             }
                             override fun onHideCustomView() { fullView = null; fullCallback = null }
                         }
-                        loadUrl(url)
+                        loadUrl(first)
+                        requestFocus()
                         web = this
                     }
                 },
@@ -308,6 +411,13 @@ fun SiteWebScreen(url: String, title: String, onBack: () -> Unit) {
                     addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 }
             })
+        }
+        // Vídeo detectado: abrir en el reproductor de la app
+        best()?.let { h ->
+            androidx.compose.material3.Button(
+                onClick = { play(h) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).focusRequester(focus).tvFocus(RoundedCornerShape(50)),
+            ) { Text(if (isTv) "▶ Ver en el reproductor (OK)" else "▶ Ver en el reproductor") }
         }
     }
 }

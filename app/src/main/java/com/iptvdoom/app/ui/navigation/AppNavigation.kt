@@ -305,8 +305,8 @@ fun AppRoot(vm: MainViewModel) {
                                 )
                             }
                             composable(Dest.SPORTS.route) {
-                                com.iptvdoom.app.ui.screens.sports.SportsScreen(onOpenSite = { url, title ->
-                                    nav.navigate("site?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}")
+                                com.iptvdoom.app.ui.screens.sports.SportsScreen(onOpenSite = { urls, title ->
+                                    nav.navigate("site?url=${android.net.Uri.encode(urls.joinToString("\n"))}&title=${android.net.Uri.encode(title)}")
                                 })
                             }
                             composable(
@@ -317,8 +317,9 @@ fun AppRoot(vm: MainViewModel) {
                                 ),
                             ) { e ->
                                 com.iptvdoom.app.ui.screens.sports.SiteWebScreen(
-                                    url = e.arguments?.getString("url").orEmpty(),
+                                    urls = e.arguments?.getString("url").orEmpty().split("\n").filter { it.isNotBlank() },
                                     title = e.arguments?.getString("title").orEmpty(),
+                                    main = vm,
                                     onBack = { nav.popBackStack() },
                                 )
                             }
