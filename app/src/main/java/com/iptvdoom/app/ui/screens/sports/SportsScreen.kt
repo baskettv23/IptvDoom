@@ -241,6 +241,15 @@ private val AD_HOSTS = listOf(
 
 private fun isAd(host: String?): Boolean = host != null && AD_HOSTS.any { host.contains(it) }
 
+/** "dlstreams.pk" de "www.dlstreams.pk" o "a.b.dlstreams.pk" (dominio sin subdominios). */
+private fun baseDomain(host: String): String {
+    val parts = host.lowercase().split('.').filter { it.isNotBlank() }
+    if (parts.size <= 2) return parts.joinToString(".")
+    // co.uk, com.br…: tres partes
+    val two = parts.takeLast(2)
+    return if (two[0].length <= 3 && two[1].length <= 2 && parts.size >= 3) parts.takeLast(3).joinToString(".") else two.joinToString(".")
+}
+
 /** Stream de vídeo visto en la página (lista HLS o DASH) con las cabeceras con que se pidió. */
 private data class Hit(val url: String, val headers: Map<String, String>, val master: Boolean)
 
@@ -281,6 +290,12 @@ fun SiteWebScreen(urls: List<String>, title: String, main: com.iptvdoom.app.ui.M
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val first = urls.firstOrNull().orEmpty()
     val home = remember(first) { runCatching { java.net.URI(first).host.removePrefix("www.") }.getOrDefault("") }
+    // Dominios permitidos: el del sitio, sus espejos y a donde redirige (DaddyLive pasa de thedaddy.li a dlstreams.pk)
+    val allowed = remember(urls) {
+        java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
+            urls.mapNotNull { runCatching { java.net.URI(it).host?.removePrefix("www.") }.getOrNull() }.forEach { add(baseDomain(it)) }
+        }
+    }
     val isTv = com.iptvdoom.app.ui.components.rememberIsTv()
 
     fun best(): Hit? = hits.lastOrNull { it.master } ?: hits.firstOrNull()
@@ -372,13 +387,17 @@ fun SiteWebScreen(urls: List<String>, title: String, main: com.iptvdoom.app.ui.M
                                 val u = request.url
                                 if (u.scheme != "http" && u.scheme != "https") { blocked++; return true } // intent://, market://…
                                 if (isAd(u.host)) { blocked++; return true }
+                                val h = baseDomain(u.host?.removePrefix("www.").orEmpty())
+                                // Redirecciones del propio servidor (cambio de dominio del sitio): se siguen y el nuevo dominio queda permitido
+                                if (request.isForMainFrame && request.isRedirect) { allowed.add(h); return false }
                                 // Saltos sin que el usuario toque nada hacia otra web: casi siempre publicidad
-                                if (request.isForMainFrame && !request.hasGesture()) {
-                                    val h = u.host?.removePrefix("www.").orEmpty()
-                                    val base = home.substringAfter('.').takeIf { it.contains('.') } ?: home
-                                    if (home.isNotBlank() && !h.endsWith(base) && !base.endsWith(h.substringAfter('.'))) { blocked++; return true }
-                                }
+                                if (request.isForMainFrame && !request.hasGesture() && h !in allowed) { blocked++; return true }
+                                if (request.isForMainFrame) allowed.add(h)
                                 return false
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                url?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }?.let { allowed.add(baseDomain(it.removePrefix("www."))) }
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
