@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CollectionsBookmark
@@ -151,7 +150,6 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     LIVE("live", "En vivo", Icons.Default.LiveTv, 0xFFFF5252),
     MOVIES("movies", "Películas", Icons.Default.Movie, 0xFFFFB300),
     SERIES("series", "Series", Icons.Default.Theaters, 0xFF7C4DFF),
-    SPORTS("sports", "Deportes", Icons.Default.EmojiEvents, 0xFFFF1744),
     ROULETTE("roulette", "¿Qué veo hoy?", Icons.Default.Casino, 0xFFFFD54F),
     SAGAS("sagas", "Sagas", Icons.Default.CollectionsBookmark, 0xFFFF9100),
     COLLECTIONS("collections", "Colecciones", Icons.Default.ViewModule, 0xFFFFAB40),
@@ -302,25 +300,6 @@ fun AppRoot(vm: MainViewModel) {
                                     onRoulette = { nav.navigate(Dest.ROULETTE.route) },
                                     onProfiles = { nav.navigate(Dest.PROFILES.route) },
                                     onServices = { nav.navigateTop(Dest.SERVICES.route) },
-                                )
-                            }
-                            composable(Dest.SPORTS.route) {
-                                com.iptvdoom.app.ui.screens.sports.SportsScreen(onOpenSite = { urls, title ->
-                                    nav.navigate("site?url=${android.net.Uri.encode(urls.joinToString("\n"))}&title=${android.net.Uri.encode(title)}")
-                                })
-                            }
-                            composable(
-                                "site?url={url}&title={title}",
-                                arguments = listOf(
-                                    navArgument("url") { type = NavType.StringType; defaultValue = "" },
-                                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                                ),
-                            ) { e ->
-                                com.iptvdoom.app.ui.screens.sports.SiteWebScreen(
-                                    urls = e.arguments?.getString("url").orEmpty().split("\n").filter { it.isNotBlank() },
-                                    title = e.arguments?.getString("title").orEmpty(),
-                                    main = vm,
-                                    onBack = { nav.popBackStack() },
                                 )
                             }
                             composable(Dest.ROULETTE.route) {
