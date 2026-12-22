@@ -99,8 +99,34 @@ class AddonDetailViewModel @Inject constructor(
     private val profiles: com.iptvdoom.app.data.profiles.ProfileRepository,
     private val omdb: com.iptvdoom.app.data.integrations.omdb.OmdbProvider,
     torrent: com.iptvdoom.app.data.torrent.TorrentStreamer,
+    private val tmdb: com.iptvdoom.app.data.integrations.tmdb.TmdbProvider,
 ) : ViewModel() {
     val torrentProgress = torrent.progress
+
+    /** IMDb del título cuando la ficha llegó con id de TMDb (Torrentio, Comet… solo aceptan "tt…"). */
+    private var imdbCache: String? = null
+
+    private suspend fun imdbId(): String? {
+        streamId().takeIf { it.startsWith("tt") }?.let { return it.substringBefore(':') }
+        imdbCache?.let { return it }
+        val tmdbId = Regex("""^tmdb:(\d+)""").find(_meta.value?.id ?: id)?.groupValues?.get(1)
+            ?: Regex("""^tmdb:(\d+)""").find(id)?.groupValues?.get(1) ?: return null
+        val kind = if (type == "movie") "movie" else "tv"
+        return runCatching { tmdb.request("/$kind/$tmdbId/external_ids", emptyMap()).optString("imdb_id") }
+            .getOrNull()?.takeIf { it.startsWith("tt") }?.also { imdbCache = it }
+    }
+
+    /**
+     * Id con el que se piden los enlaces: se pasa de TMDb a IMDb
+     * ("tmdb:123" → "tt…", "tmdb:123:1:2" → "tt…:1:2") para que respondan todos los addons.
+     */
+    private suspend fun streamIdFor(video: MetaVideo?): String {
+        val raw = video?.id ?: streamId()
+        if (!raw.startsWith("tmdb:")) return raw
+        val imdb = imdbId() ?: return raw
+        val rest = raw.removePrefix("tmdb:").substringAfter(':', "")
+        return if (rest.isEmpty()) imdb else "$imdb:$rest"
+    }
     private val _rotten = MutableStateFlow<String?>(null)
     val rotten: StateFlow<String?> = _rotten.asStateFlow()
     val type: String = savedState["type"] ?: "movie"
@@ -158,7 +184,7 @@ class AddonDetailViewModel @Inject constructor(
         streamsJob = viewModelScope.launch {
             // Resultados por partes: cada addon que responde se suma a la lista.
             // Se ordena fuera del hilo principal y, si llegan muchos seguidos, solo el último.
-            repo.streamsProgressive(type, video?.id ?: streamId())
+            repo.streamsProgressive(type, streamIdFor(video))
                 .conflate()
                 .collect { raw ->
                     val ranked = withContext(Dispatchers.Default) { ranker.rank(raw.streams) }
@@ -211,7 +237,7 @@ class AddonDetailViewModel @Inject constructor(
         val next = nextVideo(video) ?: return
         val label = "T${next.season}E${next.episode}" + next.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
         player.queueNext(key, com.iptvdoom.app.player.NextUp(label) {
-            val raw = repo.streams(type, next.id)
+            val raw = repo.streams(type, streamIdFor(next))
             val ranked = withContext(Dispatchers.Default) { ranker.rank(raw.streams) }.streams.filter { it.option.target !is StreamTarget.External }
             // Se prueban los primeros enlaces hasta que uno se resuelva
             for (cand in ranked.take(4)) {
