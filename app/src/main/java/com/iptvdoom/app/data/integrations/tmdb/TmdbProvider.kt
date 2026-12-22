@@ -53,12 +53,6 @@ class TmdbProvider @Inject constructor(
         return JSONObject(resp.body)
     }
 
-    /** GET JSON a otra web pública (TVmaze, Cinemeta) para completar ids. */
-    internal suspend fun publicJson(url: String): String? = runCatching {
-        val resp = http.execute(id, Request.Builder().url(url).header("Accept", "application/json").build())
-        resp.body.takeIf { resp.ok }
-    }.getOrNull()
-
     /** status_code documentados de TMDb. */
     private fun mapError(resp: RawResponse): IntegrationException {
         val json = runCatching { JSONObject(resp.body) }.getOrNull()

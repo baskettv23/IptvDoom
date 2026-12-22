@@ -163,8 +163,8 @@ class TmdbContentSource(private val tmdb: TmdbProvider) : ContentSource {
         val d = tmdb.request("/$kind/$tmdbId", mapOf("language" to "es-ES", "append_to_response" to "external_ids"))
         val imdb = d.optString("imdb_id").takeIf { it.startsWith("tt") }
             ?: d.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { it.startsWith("tt") }
-        // Los addons de streams usan ids IMDb; si TMDb no lo tiene se busca en TVmaze y Cinemeta
-        val baseId = imdb ?: imdbFallback(kind, d) ?: "tmdb:$tmdbId"
+        // Los addons de streams usan ids IMDb; sin él se conserva el de TMDb
+        val baseId = imdb ?: "tmdb:$tmdbId"
         val genres = d.optJSONArray("genres")?.let { g -> (0 until g.length()).mapNotNull { g.optJSONObject(it)?.optString("name") } }.orEmpty()
 
         val videos = if (kind == "tv") episodes(tmdbId, d, baseId) else emptyList()
@@ -189,41 +189,6 @@ class TmdbContentSource(private val tmdb: TmdbProvider) : ContentSource {
             nextEpisode = scheduled(d.optJSONObject("next_episode_to_air"), baseId),
             lastEpisode = scheduled(d.optJSONObject("last_episode_to_air"), baseId),
         )
-    }
-
-    /** IMDb cuando TMDb no lo trae (series y películas nuevas): TVmaze por TVDB y luego Cinemeta por nombre + año. */
-    private suspend fun imdbFallback(kind: String, d: JSONObject): String? {
-        val ext = d.optJSONObject("external_ids")
-        val year = (d.optString("first_air_date").ifBlank { d.optString("release_date") }).take(4)
-        if (kind == "tv") {
-            val tvdb = ext?.optInt("tvdb_id", 0)?.takeIf { it > 0 }
-            if (tvdb != null) tmdb.publicJson("https://api.tvmaze.com/lookup/shows?thetvdb=$tvdb")
-                ?.let { runCatching { JSONObject(it).optJSONObject("externals")?.optString("imdb") }.getOrNull() }
-                ?.takeIf { it.startsWith("tt") }?.let { return it }
-        }
-        val names = listOf(d.optString("original_name"), d.optString("original_title"), d.optString("name"), d.optString("title"))
-            .filter { it.isNotBlank() }.distinct()
-        val ctype = if (kind == "tv") "series" else "movie"
-        fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("[^a-z0-9]"), "")
-        for (n in names) {
-            if (kind == "tv") {
-                tmdb.publicJson("https://api.tvmaze.com/singlesearch/shows?q=" + java.net.URLEncoder.encode(n, "UTF-8"))
-                    ?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    ?.takeIf { norm(it.optString("name")) == norm(n) && (year.isBlank() || it.optString("premiered").startsWith(year)) }
-                    ?.optJSONObject("externals")?.optString("imdb")?.takeIf { it.startsWith("tt") }?.let { return it }
-            }
-            val body = tmdb.publicJson("https://v3-cinemeta.strem.io/catalog/$ctype/top/search=" +
-                java.net.URLEncoder.encode(n, "UTF-8").replace("+", "%20") + ".json") ?: continue
-            val metas = runCatching { JSONObject(body).optJSONArray("metas") }.getOrNull() ?: continue
-            for (i in 0 until metas.length()) {
-                val m = metas.optJSONObject(i) ?: continue
-                val y = m.optString("releaseInfo").ifBlank { m.optString("year") }.take(4)
-                val idm = m.optString("imdb_id").ifBlank { m.optString("id") }
-                if (idm.startsWith("tt") && norm(m.optString("name")) == norm(n) && (year.isBlank() || y == year)) return idm
-            }
-        }
-        return null
     }
 
     private fun scheduled(o: JSONObject?, baseId: String): MetaVideo? {
